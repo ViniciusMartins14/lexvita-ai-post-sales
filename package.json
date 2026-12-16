@@ -1,0 +1,39 @@
+{
+  "name": "lexvita-ai-post-sales",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Secure post-sales process inquiry service",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24.11.0 <25",
+    "npm": ">=11 <12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "lint": "eslint src test --max-warnings=0",
+    "pretest": "npm run build",
+    "test": "jest --runInBand",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.2.14",
+    "@nestjs/core": "11.2.14",
+    "@nestjs/platform-express": "11.2.14",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "24.19.5",
+    "@types/supertest": "6.0.3",
+    "eslint": "10.17.0",
+    "jest": "30.5.2",
+    "supertest": "7.3.2",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0"
+  }
+}
