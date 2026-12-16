@@ -41,7 +41,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
   try {
     const parsed = new URL(databaseUrl);
     if (parsed.protocol !== 'mysql:' || !parsed.hostname || !parsed.username ||
-      !parsed.password || !/^\/[A-Za-z0-9_-]+$/.test(parsed.pathname) || parsed.hash) {
+      !parsed.password || !/^\/[A-Za-z0-9_-]+$/.test(parsed.pathname) || parsed.search || parsed.hash) {
       invalid.add('DATABASE_URL');
     }
   } catch {

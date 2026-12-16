@@ -1,0 +1,159 @@
+name: lexvita-ai-post-sales
+
+services:
+  bootstrap:
+    build:
+      context: .
+      target: tooling
+    user: '0:0'
+    command: ['node', 'scripts/bootstrap-secrets.cjs']
+    network_mode: none
+    volumes:
+      - mysql-secrets:/secrets/mysql
+      - initialization-secrets:/secrets/initialize
+      - runtime-secrets:/secrets/runtime
+      - test-secrets:/secrets/tests
+    restart: 'no'
+
+  mysql:
+    image: mysql:8.4.13.1@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    command: ['mysqld', '--default-time-zone=+00:00', '--default-storage-engine=InnoDB']
+    environment:
+      MYSQL_DATABASE: lexvita
+      MYSQL_ROOT_PASSWORD_FILE: /run/mysql-secrets/root-password
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_USER: lexvita_migrate
+      MYSQL_PASSWORD_FILE: /run/mysql-secrets/migration-password
+      MYSQL_INITDB_SKIP_TZINFO: '1'
+      TZ: UTC
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - mysql-secrets:/run/mysql-secrets:ro
+    networks: [database]
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$$(cat /run/mysql-secrets/root-password)" mysqladmin --host=127.0.0.1 --user=root ping --silent']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 15s
+
+  initialize:
+    build:
+      context: .
+      target: tooling
+    command: ['node', 'scripts/container.cjs', 'initialize']
+    environment:
+      DB_HOST: mysql
+      DB_NAME: lexvita
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - initialization-secrets:/run/initialize:ro
+    networks: [database]
+    restart: 'no'
+
+  api:
+    build:
+      context: .
+      target: runtime
+    init: true
+    environment:
+      DB_HOST: mysql
+      DB_NAME: lexvita
+      LLM_PROVIDER: fake
+      PORT: '3000'
+    ports: ['127.0.0.1:3000:3000']
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    volumes:
+      - runtime-secrets:/run/runtime:ro
+    networks: [database, outbound]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  mysql-test:
+    image: mysql:8.4.13.1@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
+    command: ['mysqld', '--default-time-zone=+00:00', '--default-storage-engine=InnoDB', '--skip-log-bin']
+    profiles: [test]
+    environment:
+      MYSQL_DATABASE: lexvita_test
+      MYSQL_ROOT_PASSWORD_FILE: /run/mysql-secrets/root-password
+      MYSQL_ROOT_HOST: '%'
+      MYSQL_USER: lexvita_migrate
+      MYSQL_PASSWORD_FILE: /run/mysql-secrets/migration-password
+      MYSQL_INITDB_SKIP_TZINFO: '1'
+      TZ: UTC
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    volumes:
+      - mysql-test-data:/var/lib/mysql
+      - mysql-secrets:/run/mysql-secrets:ro
+    networks: [test-database]
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$$(cat /run/mysql-secrets/root-password)" mysqladmin --host=127.0.0.1 --user=root ping --silent']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 15s
+
+  initialize-test:
+    build:
+      context: .
+      target: tooling
+    profiles: [test]
+    command: ['node', 'scripts/container.cjs', 'initialize']
+    environment:
+      DB_HOST: mysql-test
+      DB_NAME: lexvita_test
+    depends_on:
+      mysql-test:
+        condition: service_healthy
+    volumes:
+      - initialization-secrets:/run/initialize:ro
+    networks: [test-database]
+    restart: 'no'
+
+  tests:
+    build:
+      context: .
+      target: tooling
+    profiles: [test]
+    init: true
+    command: ['node', 'scripts/container.cjs', 'test']
+    environment:
+      DB_HOST: mysql-test
+      DB_NAME: lexvita_test
+    depends_on:
+      initialize-test:
+        condition: service_completed_successfully
+    volumes:
+      - test-secrets:/run/tests:ro
+      - runtime-secrets:/run/runtime:ro
+    networks: [test-database]
+
+volumes:
+  mysql-data:
+  mysql-test-data:
+  mysql-secrets:
+  initialization-secrets:
+  runtime-secrets:
+  test-secrets:
+
+networks:
+  database:
+    internal: true
+  test-database:
+    internal: true
+  outbound:

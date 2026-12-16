@@ -1,6 +1,6 @@
 # Modelo inicial de ameaças
 
-**Escopo:** uma API de pós-venda, webhook simulado, MySQL e modelo substituível. Ativos: vínculo telefone/cliente, andamento, disponibilidade/orçamento do modelo, segredos e integridade da auditoria. Adversários: remetente malicioso, atacante de rede, conteúdo persistido hostil e modelo comprometido. Tudo abaixo é controle proposto, ainda não implementado.
+**Escopo:** uma API de pós-venda, webhook simulado, MySQL e modelo substituível. Ativos: vínculo telefone/cliente, andamento, disponibilidade/orçamento do modelo, segredos e integridade da auditoria. Adversários: remetente malicioso, atacante de rede, conteúdo persistido hostil e modelo comprometido. A matriz abaixo é o alvo de segurança; implementação/evidências parciais estão em `requirements.md`. Na etapa 2, persistência e bootstrap foram validados em MySQL real: 15 testes, restart com volumes e privilégios efetivos; evidências em stage-2-validation.md. HTTP/LLM permanecem pendentes.
 
 | Ameaça / fronteira | Contramedida proposta | Evidência exigida |
 | --- | --- | --- |

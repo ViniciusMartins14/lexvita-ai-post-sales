@@ -1,0 +1,140 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum ProcessStage {
+  RECEIVED
+  IN_ANALYSIS
+  APPROVED
+  DENIED
+}
+
+enum PendingCode {
+  IDENTITY_DOCUMENT
+  BIRTH_CERTIFICATE
+  BANK_DETAILS
+}
+
+enum EventStatus {
+  ADMITTED
+  RATE_LIMITED
+}
+
+enum HandoffReason {
+  OUT_OF_SCOPE
+  CUSTOMER_REQUEST
+  UNSAFE_REQUEST
+  MODEL_UNAVAILABLE
+  INVALID_MODEL_DECISION
+  INVALID_PROCESS_DATA
+}
+
+enum HandoffStatus {
+  OPEN
+  CLOSED
+}
+
+enum AuditAction {
+  ADMISSION
+  TOOL
+  RESPONSE
+}
+
+enum AuditDecision {
+  ACCEPTED
+  REFUSED
+  ERROR
+}
+
+enum ToolName {
+  consultar_andamento
+  transferir_para_atendente
+}
+
+model Customer {
+  id String @id @db.Char(36)
+  phone String @unique @db.VarChar(16)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  process BenefitProcess?
+  handoffs Handoff[]
+}
+
+model BenefitProcess {
+  id String @id @db.Char(36)
+  customerId String @unique @db.Char(36)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  stage ProcessStage
+  lastMovementDate DateTime @db.Date
+  internalObservation String @db.Text
+  pendingItems ProcessPendingItem[]
+}
+
+model ProcessPendingItem {
+  id String @id @db.Char(36)
+  processId String @db.Char(36)
+  process BenefitProcess @relation(fields: [processId], references: [id], onDelete: Restrict)
+  code PendingCode
+  @@unique([processId, code])
+}
+
+model InboundEvent {
+  channel String @db.VarChar(16)
+  eventId String @db.Char(36)
+  subjectDigest String @db.Char(64)
+  payloadDigest String @db.Char(64)
+  receivedAt DateTime @default(now()) @db.DateTime(3)
+  expiresAt DateTime @db.DateTime(3)
+  status EventStatus
+  handoff Handoff?
+  auditEvents AuditEvent[]
+  @@id([channel, eventId])
+  @@index([expiresAt])
+}
+
+model RateLimitBucket {
+  scope String @db.VarChar(16)
+  subjectDigest String @db.Char(64)
+  windowStart DateTime @db.DateTime(3)
+  count Int @default(0) @db.UnsignedInt
+  expiresAt DateTime @db.DateTime(3)
+  @@id([scope, subjectDigest, windowStart])
+  @@index([expiresAt])
+}
+
+model Handoff {
+  id String @id @db.Char(36)
+  customerId String @db.Char(36)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  channel String @db.VarChar(16)
+  eventId String @db.Char(36)
+  event InboundEvent @relation(fields: [channel, eventId], references: [channel, eventId], onDelete: Restrict)
+  reason HandoffReason
+  status HandoffStatus @default(OPEN)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  @@unique([channel, eventId])
+  @@index([customerId, createdAt])
+}
+
+model AuditEvent {
+  id String @id @db.Char(36)
+  channel String @db.VarChar(16)
+  eventId String @db.Char(36)
+  event InboundEvent @relation(fields: [channel, eventId], references: [channel, eventId], onDelete: Restrict)
+  action AuditAction
+  decision AuditDecision
+  toolName ToolName?
+  reason HandoffReason?
+  messageDigest String @db.Char(64)
+  messageLength Int @db.UnsignedInt
+  durationMs Int @db.UnsignedInt
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  @@index([channel, eventId])
+  @@index([createdAt])
+}

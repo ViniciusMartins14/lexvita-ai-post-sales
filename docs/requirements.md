@@ -2,7 +2,24 @@
 
 Legenda: **D** = obrigatório no desafio; **C** = exigência adicional do contexto do participante; **P** = proposta de solução. A01–A08 aprovadas com ajustes em `architecture.md`. As tabelas principais descrevem o alvo; os itens continuam pendentes, exceto a evidência parcial registrada abaixo. Referências S1–S10 indicam slides do PPTX.
 
-## Evidências reais — etapa 1
+## Evidências reais — etapa 2 validada
+
+| IDs | Estado | Evidência real / limite de escopo |
+| --- | --- | --- |
+| D11, D18, C09 | Persistência validada | Prisma/adapter 7.10.1, imagem MySQL 8.4.13.1 (servidor 8.4.13), migration InnoDB aplicada; build/typecheck/lint aprovados |
+| D02, D04, C04 | Isolamento de repositório validado | Casos A/B, projeção mínima, contextos misturados e cliente desconhecida no MySQL real. Autenticação do canal/HTTP e resposta final continuam pendentes |
+| D05 | Persistência de transferência validada | Handoff idempotente por evento/sujeito e motivos fechados; orquestração/LLM/endpoint pendentes |
+| D08, D10, C02 | Admissão de banco validada | 30 replays concorrentes: 1 admitido/29 replays; 200 eventos concorrentes com cota por telefone e cota global entre sujeitos, sem exceder buckets. HMAC/timestamp/HTTP ficam na etapa 3 |
+| D06, D07, D14 | Seed e projeção validados | Duas clientes fictícias, observação maliciosa persistida e bloqueada por coluna para runtime, etapa real preservada, seed idempotente. Teste com modelo hostil ainda futuro |
+| D09, C08 | Auditoria de persistência validada | Enums/metadados/digests e FK verificados; fluxo HTTP/logs de mensagens pendente. Nenhum dos cinco segredos gerados nos logs de bootstrap inspecionados |
+| D13, D15 | Bootstrap validado | Compose em volumes vazios: secrets → healthcheck → migrate → seed/grants → API. Reinício sem -v manteve migration única e checksum idêntico. API UID 1000 sem volume administrativo; papéis SQL e senhas distintos |
+| C07 | Falhas reais de banco validadas | Trigger rejeita escrita e causa rollback total sem admissão; senha inválida não admite nem abre handoff. Não foram usados mocks como evidência |
+| D16 | Parcial | 36 testes offline + 15 reais passam. Ataques HTTP/LLM do desafio ainda dependem das etapas seguintes |
+| D17, C10 | Parcial | Relatório de validação e commit da etapa 2 autorizados; sem push/publicação; etapa 3 não iniciada |
+
+Comandos: `npm run check` e `docker compose -p lexvita-validation --profile test run --rm tests`, ambos exit 0 após reinício. Scripts `verify-persistence.cjs` e `check-bootstrap-logs.cjs` confirmam seed/grants/logs. Detalhes, primeira falha de runner corrigida e riscos em `stage-2-validation.md`. A distinção entre requisitos D (enunciado) e C (adicionais) permanece nas tabelas abaixo.
+
+## Evidências históricas — etapa 1
 
 | IDs | Estado | Implementação e evidência |
 | --- | --- | --- |

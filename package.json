@@ -9,18 +9,30 @@
     "npm": ">=11 <12"
   },
   "scripts": {
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate deploy",
+    "db:seed": "node --env-file-if-exists=.env scripts/seed.cjs",
+    "prebuild": "npm run db:generate",
     "build": "tsc -p tsconfig.build.json",
+    "pretypecheck": "npm run db:generate",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "lint": "eslint src test --max-warnings=0",
     "pretest": "npm run build",
     "test": "jest --runInBand",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "test:integration": "npm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.cjs --runInBand"
+  },
+  "overrides": {
+    "@prisma/config": { "effect": "3.22.6" }
   },
   "dependencies": {
     "@nestjs/common": "11.2.14",
     "@nestjs/core": "11.2.14",
     "@nestjs/platform-express": "11.2.14",
+    "@prisma/adapter-mariadb": "7.10.1",
+    "@prisma/client": "7.10.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
   },
@@ -31,6 +43,7 @@
     "@types/supertest": "6.0.3",
     "eslint": "10.17.0",
     "jest": "30.5.2",
+    "prisma": "7.10.1",
     "supertest": "7.3.2",
     "ts-jest": "29.4.15",
     "typescript": "5.9.3",

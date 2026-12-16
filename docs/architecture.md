@@ -1,6 +1,6 @@
 # Arquitetura aprovada — implementação incremental
 
-A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 aprovada com prioridade para o bootstrap automático mais simples que preserve segurança; implementação será feita na etapa 2. Apenas a etapa 1 está autorizada neste momento.
+A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 e 2 autorizadas; etapa 3 aguarda aprovação. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
 
 ## Abordagem
 
@@ -80,7 +80,7 @@ lexvita-ai-post-sales/
   tsconfig.json
 ```
 
-A etapa 1 adiciona somente configuração, composição NestJS, liveness e toolchain de testes/lint. As demais pastas e responsabilidades continuam planejadas; evitar diretórios vazios ou camadas sem uso.
+Etapa 1: configuração, composição NestJS, liveness e toolchain. Etapa 2: `prisma/`, repositórios em `infrastructure/database/`, admissão em `admission/`, contexto mínimo em `post-sales/domain/` e scripts/containers. Não foram criadas camadas de aplicação ou portas sem uso. O seed fica em `src/infrastructure/database/seed.ts`, compilado pelo mesmo build strict; CLI wrapper em `scripts/seed.cjs`.
 
 ## Modelo de dados proposto
 
@@ -100,6 +100,18 @@ Toda leitura de processo será condicionada a `customerId` autorizado. MySQL nã
 
 Reserva de evento e execução não são uma transação longa envolvendo LLM. Uma queda após reservar pode consumir o evento sem resposta; é uma escolha conservadora de execução no máximo uma vez. Reenvio do mesmo evento será rejeitado. Garantias de entrega/exatamente uma vez ficam fora do recorte.
 
+## Implementação da persistência (etapa 2)
+
+Prisma/adapter 7.10.1; MySQL 8.4.13.1, Node e banco com digest fixado nas imagens. Cliente Prisma gerado em CommonJS com imports sem extensão, compatível com compilação e Jest. `DatabaseService` faz conexão e `SELECT 1` no bootstrap antes de escutar HTTP; a construção isolada da aplicação para os testes offline não tenta conectar.
+
+`ProcessRepository` resolve a cliente somente por telefone fornecido pelo futuro canal autenticado e retorna contexto com ID interno e digest. A consulta de andamento usa `where.customerId` e projeta somente fatos. Leitura e transferência também verificam se o ID da cliente corresponde ao digest do telefone; misturas de contextos são recusadas. Transferência exige evento ADMITTED com o digest desse contexto e é única por evento. Não há argumento de ID de processo. O contexto é exclusivo do back-end e não deve ser obtido de entrada do modelo ou HTTP.
+
+`AdmissionRepository` usa relógio MySQL e transação Read Committed: registro único de evento, criação/trava de bucket por upsert SQL e incremento condicional `count < limite`. Todos os valores de negócio são parametrizados; os dois buckets são processados sempre na ordem telefone → global. Eventos acima da cota são persistidos como RATE_LIMITED. Falhas geram erro sanitizado e rollback. Limites complementares iniciais: 10/telefone e 100 globais por minuto fixo UTC. Uma recusa global pode consumir a cota do telefone de forma conservadora, sem custo de modelo.
+
+O bootstrap de containers gera segredos aleatórios em volumes locais protegidos e os exporta ao ambiente dos processos. API monta apenas o volume de runtime; root/migrations ficam no provisionamento. O usuário de runtime tem SELECT de colunas mínimas de Customer/Process/PendingItem, leitura/escrita de admissão, INSERT/SELECT mínimo de Handoff/AuditEvent e nenhum DDL, DELETE ou alteração de fatos de processo. Observações livres estão bloqueadas também por privilégio de coluna. SQL administrativo de GRANT usa somente identificadores internos fechados; o protocolo textual com escaping do driver é restrito à inicialização e fixtures, porque o MySQL não prepara alguns comandos administrativos.
+
+`AuditRepository` aceita apenas enums e metadados/digests validados, sem texto livre. Ainda não existe orquestração HTTP chamando esse repositório. Expiração de admissão/cotas é registrada como 24 h e indexada; **limpeza automática e retenção de auditoria ainda não implementadas**. O replay não é liberado por expiração sem uma rotina explícita de limpeza. Migrations/grants/seed, concorrência e reinício foram verificados nos 15 testes reais e nos scripts de validação. Os grants UPDATE de runtime são restritos a InboundEvent.status e RateLimitBucket.count.
+
 ## Decisões aprovadas e respectivos trade-offs
 
 | ID | Proposta recomendada | Alternativa / trade-off |
@@ -111,6 +123,6 @@ Reserva de evento e execução não são uma transação longa envolvendo LLM. U
 | A05 | Transferência persistida localmente, motivos enum, resposta só após confirmação | Integração externa amplia escopo e demanda credenciais |
 | A06 | Auditoria de mensagem por digest com chave + metadados, retenção 7 dias | Texto bruto preserva contexto, mas amplia tratamento de dados e risco |
 | A07 | Adaptadores real e falso obrigatórios; padrão offline, com contrato comum e domínio independente | OpenAI é o alvo inicial de configuração do adaptador real; a seleção de modo não altera o domínio. Não há adaptador implementado na etapa 1 |
-| A08 | Bootstrap automático com segredos locais, sem segredo real versionado; escolher o mecanismo mais simples na etapa 2 | Evitar infraestrutura adicional; a geração e o acesso dos serviços ainda precisam de implementação e validação |
+| A08 | Bootstrap automático com segredos locais, sem segredo real versionado; escolher o mecanismo mais simples na etapa 2 | Evitar infraestrutura adicional; geração, isolamento de credenciais e ausência dos cinco segredos nos logs verificados em execução real |
 
 A08 precisa garantir chave acessível apenas ao simulador autorizado, sem imprimir segredos nem expor endpoint que os devolva. Credenciais do banco também precisam de bootstrap seguro; nenhuma variável obrigatória pode receber fallback fixo versionado. A configuração da aplicação continua fail closed quando executada fora desse bootstrap.
