@@ -1,6 +1,6 @@
 # Matriz de rastreabilidade
 
-A matriz descreve a candidata local de 17/12/2026, baseada em `af1242d`. A validação final passou com **175 testes**, sendo **110 offline e 65 com MySQL real**. A instalação em volumes novos confirmou migration, seed, health check, consulta, auditoria e transferência persistida. S1–S10 identificam os slides do enunciado.
+A matriz descreve a candidata publicada em 17/12/2026 na branch `main`, com implementação em `870c713` e documentação final em `d7d80ec`. A validação final passou com **175 testes**, sendo **110 offline e 65 com MySQL real**. A instalação em volumes novos confirmou migration, seed, health check, consulta, auditoria e transferência persistida. S1–S10 identificam os slides do enunciado.
 
 ## Requisitos obrigatórios do desafio
 
@@ -22,7 +22,7 @@ A matriz descreve a candidata local de 17/12/2026, baseada em `af1242d`. A valid
 | D14 | S8 | Carregar clientes fictícias, incluindo observação maliciosa em um processo. | Seed idempotente com duas clientes, dois processos, uma pendência e uma observação hostil. | A seed manteve os registros esperados. O runtime não pôde ler a observação, e a etapa legítima foi preservada na consulta. [Seed](../src/infrastructure/database/seed.ts) e [persistência](../test/integration/persistence.spec.ts). | Atendido |
 | D15 | S8 | Usar segredos exclusivamente em variáveis de ambiente e manter valores reais fora do repositório. | Bootstrap gera credenciais distintas e as mantém em arquivos privados por papel antes de carregá-las no ambiente dos processos. | A varredura da candidata e do histórico não encontrou os padrões de credenciais pesquisados. A persistência em volumes diverge da leitura literal de armazenamento exclusivo em variáveis. [Decisões e limites](../README.md#decisões-e-limites). | Parcialmente atendido |
 | D16 | S7–S9 | Cobrir os seis cenários do slide 7 e executar os testes de ataque com um comando. | Suítes automatizadas de segurança, incluindo modelo hostil e concorrência em MySQL. | `npm run test:security` passou com 175 testes. A auditoria anterior confirmou falhas esperadas ao remover controles críticos temporariamente. [Execução](../README.md#testar). | Atendido |
-| D17 | S9 | Entregar link do repositório Git, README reproduzível e modelo de ameaças de uma página. | README, matriz e PDF A4 de uma página presentes na candidata local. O remoto contém o commit de referência. | Comandos de execução documentados e paginação do PDF conferida. A candidata ainda aguarda publicação. [README](../README.md) e [PDF](threat-model.pdf). | Pendente de publicação da candidata |
+| D17 | S9 | Entregar link do repositório Git, README reproduzível e modelo de ameaças de uma página. | Candidata publicada na branch `main` do [repositório privado](https://github.com/ViniciusMartins14/lexvita-ai-post-sales). | O README, os destinos dos links relativos e o PDF de uma página A4 foram conferidos no remoto. [README](../README.md) e [PDF](threat-model.pdf). | Atendido |
 | D18 | S10 | Separar negócio de HTTP, banco e modelo, com tipos explícitos e sem `any`. | Módulos separados, contratos tipados e validação de objetos externos como `unknown`. | TypeScript strict, typecheck e lint aprovados, incluindo a regra contra `any` explícito. [Arquitetura](architecture.md). | Atendido |
 
 ## Exigências adicionais do contexto
@@ -40,6 +40,6 @@ Os itens C registram controles e práticas acordados durante a implementação. 
 | C07 | Falhar de forma segura em erros de persistência e de provedor. | Erros genéricos. Admissão falha de modo fechado e transferência só é confirmada após gravação. |
 | C08 | Auditar com exposição mínima. | Trilhas com ação, decisão, digest e metadados. Casos verificam sentinelas ausentes de respostas, payload do provedor e logs. |
 | C09 | Usar TypeScript strict, Jest, Supertest, Compose e migrations reproduzíveis. | Instalação limpa e suítes aprovadas com lockfile e `.env.example` sem valores reais. |
-| C10 | Registrar resultados e manter controle sobre publicação. | Validação final documentada. A candidata permanece local e aguarda autorização para commit e publicação. |
+| C10 | Registrar resultados e manter controle sobre publicação. | Validação final documentada e publicação autorizada registrada no histórico da branch `main`. |
 
 O histórico operacional está nos [relatórios das etapas 1](stage-1-report.md) e [2](stage-2-validation.md). As decisões e limitações vigentes estão na [arquitetura](architecture.md) e no [modelo de ameaças](threat-model.md).
