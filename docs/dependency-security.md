@@ -2,6 +2,8 @@
 
 Auditoria local de 16/12/2026: **18 entradas moderadas**, nenhuma alta/crítica; `npm audit --omit=dev`: **zero vulnerabilidades conhecidas**. É um retrato do banco de advisories, não uma prova de ausência de falhas.
 
+Rechecagem da candidata em 17/12/2026 com npm 11.19.0 manteve os mesmos totais: zero alertas de produção e 18 moderados na árvore completa. O lockfile permaneceu igual.
+
 Os 18 pacotes sinalizados são: `@jest/core`, `@jest/expect`, `@jest/globals`, `@jest/reporters`, `@jest/transform`, `babel-jest`, `babel-plugin-istanbul`, `glob`, `jest`, `jest-circus`, `jest-cli`, `jest-config`, `jest-resolve-dependencies`, `jest-runner`, `jest-runtime`, `jest-snapshot`, `minimatch` e `test-exclude`. A contagem inclui propagação na árvore do Jest; não significa 18 falhas independentes na API.
 
 | Advisory | Impacto / pré-condição | Correção publicada |

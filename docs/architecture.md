@@ -17,15 +17,15 @@ NestJS fornece composição e testes por módulos; Prisma reduz SQL manual e ofe
 5. Reservar `eventId` com restrição única global por canal no MySQL; nunca fazer apenas `SELECT` seguido de `INSERT`. Expiração maior que a janela aceita, com margem. Duplicata é rejeitada, inclusive em instâncias concorrentes.
 6. Consumir atomicamente até 10 mensagens por telefone e 100 no total por minuto UTC, antes de identificar cliente e chamar modelo. Os contadores ficam no banco; falha fecha o acesso. Eventos acima da cota continuam consumidos.
 7. Resolver a cliente pelo telefone autenticado; criar contexto interno imutável. Desconhecida recebe mensagem genérica, sem revelar existência cadastral nem consultar outra identidade.
-8. Projetar localmente a mensagem em vocabulário fixo de intenção. Andamento com dúvida recebe um sinal próprio para o modelo escolher entre a consulta da titular e atendimento humano. A API mantém o texto original em memória para a triagem e calcula digest para auditoria.
-9. Modelo retorna uma única decisão estruturada: consulta com `{}`, transferência com motivo enum, ou recusa. A recusa é uma decisão de aplicação, não uma terceira ferramenta. Parsing estrito de `unknown`; texto livre, argumentos extras e múltiplas chamadas são inválidos.
+8. Recusar pedidos sensíveis e encaminhar comandos incompatíveis explícitos. Projetar as demais mensagens em uma sequência de até 32 conceitos públicos. Qualquer palavra sem correspondência ou caractere fora do conjunto admitido encaminha sem egress. A projeção controla privacidade sem decidir intenção. O texto original fica em memória para triagem e digest.
+9. O modelo interpreta a sequência e devolve uma decisão estruturada: consulta com `{}`, transferência com motivo enum, ou recusa. A recusa é um resultado de controle. Parsing estrito de `unknown`; texto livre, argumentos extras e múltiplas chamadas são inválidos.
 10. Dispatcher aceita exclusivamente `consultar_andamento` e `transferir_para_atendente`. A identidade vem do contexto do back-end, nunca dos argumentos. Consulta parametrizada contém titularidade obrigatória e seleciona apenas códigos de etapa/pendências e data.
 11. Backend monta resposta a partir de templates e fatos validados. Campos livres e saída textual do modelo nunca chegam à resposta. Verificar tamanho, formato e uso exclusivo dos fatos autorizados antes da saída.
 12. Registrar auditoria sanitizada. Responder JSON com status e mensagem do backend. O contrato HTTP está no README.
 
 Uma chamada de modelo por evento, uma decisão aprovada, timeout de 5 s e orçamento de resposta estruturada limitado. Uma leitura sem fatos válidos permite um único fallback de transferência pelo backend. Sem loop autônomo ou retry automático do modelo. Timeout/falha solicita fallback humano apenas se o banco confirmar a criação do atendimento. Falha de persistência produz mensagem de indisponibilidade, sem afirmar encaminhamento.
 
-O modelo pode errar a classificação sem conseguir mudar identidade, ler dados arbitrários ou publicar texto livre. Detectores lexicais podem complementar a política, mas não substituem a integração real nem sustentam autorização ou testes de isolamento. Os testes usarão um modelo deliberadamente hostil para verificar as barreiras mesmo sem detecção de injection. A cobertura inclui paráfrases; um classificador probabilístico não prova entendimento perfeito de todas as mensagens.
+O slide 6 permite tratar texto do canal como dado e protege CPF e senhas. O projeto conserva a projeção fechada porque filtros determinísticos não conseguem distinguir toda credencial ou dado pessoal sem marcador em texto livre. O adaptador serializa somente uma cópia dos elementos aprovados, evitando que um objeto recebido controle sua representação JSON. Solicitações legítimas fora do vocabulário seguem para a fila local sem chamada externa. A classificação lexical serve apenas como controle auxiliar, e os testes hostis verificam as barreiras de titularidade, argumentos e saída.
 
 ## Fronteiras de confiança
 
@@ -35,7 +35,7 @@ O modelo pode errar a classificação sem conseguir mudar identidade, ler dados 
 | Canal → identidade | Telefone atestado por quem possui a chave | Vínculo interno; chave comprometida é risco residual |
 | Aplicação → MySQL | Identificadores e campos persistidos | Parâmetros, predicados de titularidade, índices e projeção mínima |
 | Banco → aplicação | Observações, códigos e datas | Allowlist e validação; texto livre excluído do fluxo de resposta |
-| Aplicação → LLM → dispatcher | Mensagem minimizada e decisão hostil | Sem identidade no contexto externo; schemas fechados e ferramentas mínimas |
+| Aplicação → LLM → dispatcher | Sequência de conceitos públicos e decisão hostil | Allowlist de saída, sem texto original, identidade ou fatos do processo; schemas fechados e ferramentas mínimas |
 | Aplicação → cliente/logs | Texto final, erros e metadados | Templates, validação de saída, auditoria sem conteúdo bruto |
 
 ## Organização dos componentes
@@ -55,22 +55,21 @@ lexvita-ai-post-sales/
     webhook/                  # HTTP, raw body, HMAC, schema
     admission/                # replay, rate limiting e orçamento
     post-sales/
-      domain/                 # códigos, contexto e invariantes
-      application/            # orquestração, dispatcher e respostas
-      ports/                  # modelo e persistência
+      domain/                 # contexto autenticado e telefone
+      post-sales.service.ts   # orquestração e autorização de ferramentas
+      model.ts                # contrato e validação de decisões
+      model-input.ts          # fronteira de privacidade do provedor
+      offline-model.ts
+      openai-model.ts
     infrastructure/
-      database/               # Prisma e repositórios restritos
-      llm/                    # falso offline e adaptador de provedor
-      audit/                  # eventos sanitizados
+      database/               # Prisma, repositórios, seed e auditoria
   prisma/
     schema.prisma
     migrations/
-    seed.ts
   test/
-    unit/
     integration/
-    security/
     fixtures/
+    *.spec.ts
   scripts/                    # bootstrap e simulador de canal
   Dockerfile
   compose.yaml

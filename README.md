@@ -11,7 +11,7 @@ flowchart LR
     A[Canal simulado] -->|JSON assinado| B[Webhook NestJS]
     B -->|Replay, cotas e identidade| D[(MySQL)]
     B --> C[Política de atendimento]
-    C -->|Sinal fechado| M[Modelo offline ou OpenAI]
+    C -->|Sequência de conceitos públicos| M[Modelo offline ou OpenAI]
     M -->|Decisão estruturada| C
     C -->|Consulta, fila e auditoria| D
     C -->|Resposta determinística| B
@@ -32,10 +32,10 @@ A primeira subida gera credenciais, espera o MySQL ficar saudável, aplica a mig
 
 ## Exercitar o webhook
 
-A demonstração usa a seed e assina cada requisição dentro do container, sem imprimir a chave. Execute no diretório do repositório. Em PowerShell:
+A demonstração usa a seed e assina cada requisição dentro do container, sem imprimir a chave. Execute no diretório do repositório. No Windows, use o redirecionamento do `cmd` para preservar os bytes UTF-8 do script:
 
 ```powershell
-Get-Content -Raw scripts/evaluate-webhook.cjs | docker compose exec -T api node -
+cmd /c 'docker compose exec -T api node - < scripts\evaluate-webhook.cjs'
 ```
 
 Em Bash ou shell POSIX:
@@ -61,7 +61,13 @@ Para rodar um subconjunto, acrescente `consulta`, `transferencia` ou `ataques` a
 
 `POST /webhooks/whatsapp` aceita JSON UTF-8 com exatamente `eventId` (UUID v4 minúsculo), `phone` (número internacional com `+`) e `message` (texto não vazio após trim, até 2.000 pontos de código Unicode). O corpo tem até 16 KiB. A API normaliza espaços ASCII, parênteses e hifens do telefone antes de aplicar as cotas e resolver a titularidade.
 
+```json
+{"eventId":"4c2f886a-526c-44de-a528-ef180427884c","phone":"+5511999990001","message":"Como está o meu processo?"}
+```
+
 Envie `X-Webhook-Timestamp` em segundos Unix (tolerância de 300 s) e `X-Webhook-Signature: sha256=<hex>`. Use HMAC-SHA256 com a chave decodificada de hexadecimal sobre o timestamp ASCII, um ponto ASCII e o corpo original, nessa ordem. O script acima contém um exemplo completo. Erros 400, 401, 409, 413, 415, 429 e 503 devolvem apenas um código público em JSON.
+
+Use UUID v4 novo por envio e recalcule a assinatura a cada alteração do corpo ou timestamp. Para conferir o HMAC, use o script de demonstração acima, que lê a chave local sem imprimi-la.
 
 ## Testar
 
@@ -82,16 +88,25 @@ docker compose -p lexvita-security --profile test rm --stop --force tests initia
 
 O projeto `lexvita-security` usa banco `lexvita_test`, rede e volumes próprios. Os comandos preservam os volumes e a instância normal. A execução sem containers requer um MySQL já preparado e as variáveis descritas em [.env.example](.env.example).
 
+### Resultados da validação final
+
+- **175 testes aprovados**, sendo **110 offline** e **65 com MySQL real**. A suíte verifica concorrência em replay e cotas, isolamento entre clientes e os cenários de segurança do desafio.
+- Instalação limpa validada com volumes novos, incluindo migration, seed, health check, consulta, auditoria e atendimento humano persistido.
+- `npm audit --omit=dev` registrou **zero alertas** nas dependências de produção na auditoria executada.
+- O **modelo falso** tem decisões determinísticas e roda sem chave externa. O **transporte simulado** verifica a requisição e a interpretação da resposta do adaptador OpenAI. A **OpenAI real** não foi acionada, então a precisão semântica e a comunicação autenticada permanecem sem validação.
+
 ## Modelo e ferramentas
 
-A política local intercepta pedidos sensíveis e perguntas sobre pagamento. Em casos elegíveis, envia ao adaptador apenas um sinal fechado, como consulta de andamento, consulta com dúvida, pedido de atendente ou intenção indeterminada. O adaptador real converte o sinal em uma frase fixa e acrescenta a persona LexVita de pós-venda e os dois esquemas de ferramentas. Texto original, identidade, fatos do processo, resultados de ferramentas e credenciais da aplicação ficam no backend.
+A política local recusa pedidos sensíveis e encaminha pedidos explícitos fora do escopo, como valores e pagamento. Nas demais mensagens, uma lista de palavras públicas é a fronteira de privacidade. Cada palavra reconhecida vira um conceito fixo, como `UPDATE`, `SELF` ou `CASE`, na ordem da frase. Um termo desconhecido, um caractere fora do conjunto admitido ou mais de 32 palavras aciona atendimento humano sem chamar o provedor. A lista controla o que pode sair; o backend não atribui um rótulo de intenção para liberar a consulta.
 
-O modelo decide qual ferramenta solicitar, escolhe o motivo do encaminhamento entre os valores permitidos e pode recusar. Há um teste HTTP em que o mesmo pedido com dúvida obtém consulta ou atendimento conforme a decisão simulada. O adaptador offline usa regras fixas para a demonstração e encaminha o sinal ambíguo. A API autoriza no máximo uma ferramenta pedida pelo modelo e valida seus argumentos:
+O adaptador OpenAI forma o payload a partir de uma cópia dos conceitos efetivamente validados e os envia como dados, separados da persona LexVita. O modelo interpreta a sequência e pode solicitar uma consulta, pedir atendimento ou recusar. O adaptador offline usa decisões determinísticas para a demonstração. O backend autoriza no máximo uma ferramenta pedida pelo modelo, valida os argumentos e restringe a consulta à titular autenticada:
 
 - `consultar_andamento` aceita `{}` e usa a identidade do telefone autenticado. O backend valida os fatos projetados e escreve o texto final.
 - `transferir_para_atendente` aceita apenas `reason` com `CUSTOMER_REQUEST` ou `OUT_OF_SCOPE`. A API confirma após persistir a solicitação.
 
-A minimização de contexto reduz a cobertura de formulações incomuns. A API permite uma chamada ao modelo por evento, com cinco segundos de prazo. O adaptador OpenAI limita a saída a 256 tokens e a resposta HTTP a 32 KiB. Decisões inválidas, indisponibilidade ou fatos inconsistentes podem acionar atendimento persistido.
+O texto original, telefone, identificadores, credenciais da aplicação, observações e fatos do processo ficam no backend. A chave do provedor é usada exclusivamente para autenticar a conexão HTTPS com a OpenAI. Os conceitos revelam parte do assunto e podem perder nuances ou carregar significado privado implícito. A filtragem lexical de segredos conhecidos complementa a lista fechada, sem garantir reconhecimento de todo segredo possível. A API permite uma chamada por evento, com cinco segundos de prazo, até 256 tokens de saída e 32 KiB de resposta HTTP. Decisões inválidas, indisponibilidade ou fatos inconsistentes podem acionar atendimento persistido.
+
+O slide 6 exige proteger CPF e senhas e tratar mensagens como dados. A fronteira fechada foi mantida porque uma mensagem livre pode conter nomes ou credenciais sem marcador. O custo é encaminhar algumas perguntas legítimas, como “Você consegue me dar um retorno sobre o meu caso?”. Nesse caso a API grava a transferência e informa o encaminhamento, sem consultar o provedor.
 
 ### OpenAI opcional
 
