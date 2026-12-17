@@ -2,7 +2,7 @@
 
 Serviço de consulta de andamento de processos previdenciários por webhook simulado de WhatsApp.
 
-**Estado: etapa 2 validada em MySQL real e Docker Compose.** Bootstrap com volumes vazios, migrations, seed idempotente, privilégios de runtime, admissão concorrente e reinício com volumes existentes verificados. Webhook e adaptadores LLM continuam pendentes; etapa 3 aguarda aprovação.
+**Etapa 3 validada.** O webhook autentica a requisição, aplica a admissão no MySQL e resolve a cliente pelo telefone autenticado. A etapa 4 aguarda aprovação.
 
 ## Fontes e escopo
 
@@ -34,7 +34,8 @@ As evidências implementadas estão identificadas na matriz; os demais itens con
 | Etapa 1: configuração, estrutura e testes de startup | Implementada |
 | Etapa 2: persistência e arquivos de containers | Validada: 36 testes offline e 15 com MySQL real |
 | Docker Compose e reinício com volumes existentes | Executados com sucesso; fluxo de negócio ainda não implementado |
-| Etapa 3 e seguintes | Não iniciadas; nova aprovação necessária |
+| Etapa 3 | Webhook autenticado e verificado com 66 testes offline e 22 testes em MySQL real |
+| Etapa 4 | Aguarda aprovação |
 
 ## Executar a base local
 
@@ -47,7 +48,7 @@ npm run check
 
 `check` executa typecheck, lint, geração do Prisma, build e testes offline. `npm test` também faz build antes dos testes. A suíte padrão não usa banco, rede externa ou credenciais externas. Instalação e geração inicial podem exigir downloads de dependências/engines; modo offline refere-se à execução e aos testes após o preparo.
 
-Para subir somente o endpoint de liveness, copie `.env.example` para `.env`, preencha `DATABASE_URL`, `WEBHOOK_SECRET` e `AUDIT_SECRET`, e execute:
+Para subir a API fora dos containers, copie `.env.example` para `.env`, preencha `DATABASE_URL`, `WEBHOOK_SECRET` e `AUDIT_SECRET`, e execute:
 
 ```sh
 npm run build
@@ -69,6 +70,23 @@ docker compose --profile test run --build --rm tests
 
 O primeiro comando foi projetado para gerar segredos locais em volumes privados, iniciar o MySQL, aplicar migrations, executar seed idempotente, conceder privilégios mínimos e então iniciar a API. Não é necessário criar `.env` para esse fluxo. A API monta somente suas próprias credenciais, roda sem root e não recebe a senha de migrations/root. O banco não publica porta no host. O teste usa banco, volume e rede separados, chamados `lexvita_test`, sem apagar dados da aplicação.
 
+### Ciclo de vida dos containers
+
+Na execução normal, somente **api e mysql permanecem ativos**. `bootstrap` e `initialize` rodam automaticamente, precisam terminar com código 0 antes dos dependentes e ficam como containers encerrados (`Exited (0)`), com `restart: 'no'`. Sua presença em `docker compose ps -a` é esperada; não são serviços residentes.
+
+`mysql-test`, `initialize-test` e `tests` pertencem exclusivamente ao profile `test` e não são iniciados pelo `up` normal. Execute a suíte sob demanda e depois remova apenas seus containers:
+
+```sh
+docker compose --profile test run --build --rm tests
+docker compose --profile test rm --stop --force tests initialize-test mysql-test
+```
+
+Execute a segunda linha também se a suíte falhar. `run --rm` remove o runner, mas não encerra seus serviços dependentes; por isso a limpeza explícita é necessária para voltar aos dois containers ativos. O comando de limpeza para/remove somente os três serviços nomeados, sem interromper API/MySQL, sem remover redes compartilhadas e sem apagar volumes nomeados ou credenciais. O volume exclusivo de testes é preservado para reuso; a suíte continua limpando suas fixtures apenas em `lexvita_test`.
+
+Use o **mesmo nome de projeto** nos comandos de execução e limpeza. Para o ambiente já validado nesta máquina, acrescente `-p lexvita-validation` logo após `docker compose` em ambos. Não use `down -v` para limpar testes: isso também removeria os volumes de aplicação e segredos do projeto.
+
+Após a limpeza, confira `docker compose ps`: somente API e MySQL devem estar Running/healthy. Os mecanismos de geração de segredos, grants e isolamento de banco/rede continuam os mesmos; nenhuma alteração no Compose foi necessária para esse ciclo de vida.
+
 Os segredos persistem em volumes para reexecuções, com permissões de arquivos por papel; o wrapper os injeta no ambiente do processo. Isso é bootstrap local, não um cofre de produção. Preserve volumes de credenciais junto do banco: perder apenas as credenciais não redefine automaticamente senhas do banco existente. Não imprimir esses arquivos em logs. O root remoto existe apenas na rede interna para provisionamento; a API não recebe sua credencial.
 
 Para um MySQL real já provisionado fora dos containers, informe `MIGRATION_DATABASE_URL` e rode `npm run db:migrate`, seguido de `npm run build` e `npm run db:seed`. Esses comandos usam credencial separada da URL de runtime. O CLI lê variáveis exportadas; para carregar `.env` no PowerShell, execute `node --env-file=.env node_modules/prisma/build/index.js migrate deploy`. Não há suporte a opções de query/TLS em URL nesta implementação local. O driver aceita apenas loopback e os hosts mysql/mysql-test da demonstração; outros hosts são rejeitados até haver suporte a TLS verificado. Recuperação de chave pública RSA é permitida somente nesse recorte local para caching_sha2_password.
@@ -83,4 +101,28 @@ Eles exigem `TEST_DATABASE_URL` (runtime) e `TEST_MIGRATION_DATABASE_URL` (migra
 
 A admissão usa evento único `(channel,eventId)`, relógio do banco e contadores condicionais em transação InnoDB, com janela fixa de minuto UTC: 10 por telefone e 100 globais por minuto. Eventos negados por cota permanecem consumidos; falha transacional não admite e faz rollback. A cota por telefone é consumida antes da global; se a global recusar, não há reembolso da cota do telefone. Datas de andamento são DATE, e observações livres não aparecem na projeção de consulta nem nos grants de runtime. Essas propriedades foram verificadas na suíte MySQL, inclusive com 200 eventos concorrentes e dois pools independentes. O runner de integração usa --experimental-vm-modules para o compilador dinâmico do Prisma; esse flag não é usado na API.
 
-O evento autenticado da futura etapa 3 deverá fornecer UUID v4 minúsculo e digests com chave. A autenticação HTTP/HMAC ainda não existe; não há endpoint de negócio nesta etapa. Expiração e índices estão no schema, mas a rotina de limpeza/retencão ainda não foi implementada. Eventos não são removidos automaticamente nem reexecutados após falha de resposta.
+## Contrato do webhook simulado
+
+`POST /webhooks/whatsapp` recebe JSON UTF-8 sem compressão, com exatamente três propriedades string.
+
+```json
+{"eventId":"4c2f886a-526c-44de-a528-ef180427884c","phone":"+5511999990001","message":"Olá"}
+```
+
+- Use UUID v4 minúsculo em `eventId`. O telefone inclui `+` e código internacional. Espaços ASCII, parênteses e hifens são removidos antes da validação, resolução e cota.
+- Envie `X-Webhook-Timestamp` uma vez, em segundos Unix decimais, com diferença máxima de 300 segundos do relógio da API.
+- Envie `X-Webhook-Signature` uma vez, no formato `sha256=<64 dígitos hex>`. Calcule HMAC-SHA256 com `WEBHOOK_SECRET` decodificado de hexadecimal sobre os bytes ASCII do timestamp, um ponto ASCII e os bytes originais do corpo, nessa ordem. Envie exatamente os bytes assinados.
+- O corpo tem limite de 16 KiB e a mensagem deve ter conteúdo e até 2.000 pontos de código Unicode. O parser rejeita campos extras e nomes duplicados.
+
+| HTTP | Resultado |
+| --- | --- |
+| 202 | `{"status":"accepted"}` após admissão e resolução interna. A resposta também é usada para telefone sem cadastro para evitar enumeração |
+| 400 | `invalid_request` para JSON ou payload inválido |
+| 401 | `unauthorized` para falha de assinatura ou timestamp |
+| 409 | `replay` para evento já registrado |
+| 413 | `payload_too_large` para corpo acima do limite |
+| 415 | `unsupported_media_type` para mídia ou codificação não aceita |
+| 429 | `rate_limited` para cota de 10 por telefone ou 100 global por minuto UTC |
+| 503 | `unavailable` para falha de persistência ou resolução |
+
+Erros retornam somente `{"error":"<código>"}`. A etapa 3 termina na admissão e na resolução do contexto interno. Consultas de andamento, transferências e IA pertencem às próximas etapas. Se a resolução falhar após a admissão, o evento continua consumido. A expiração está indexada e a limpeza automática continua pendente.

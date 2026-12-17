@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HandoffReason, type PrismaClient } from '../../generated/prisma/client';
 import type { CustomerContext } from '../../post-sales/domain/customer-context';
+import { isCanonicalPhone } from '../../post-sales/domain/phone';
 import { digestValue, isDigest, isEventId } from './digests';
 import { PersistenceError } from './persistence-error';
 
@@ -15,7 +16,7 @@ export class ProcessRepository {
   }
 
   async resolveCustomer(authenticatedPhone: string): Promise<CustomerContext | null> {
-    if (!/^\+[1-9]\d{7,14}$/.test(authenticatedPhone)) throw new PersistenceError();
+    if (!isCanonicalPhone(authenticatedPhone)) throw new PersistenceError();
     try {
       const customer = await this.client.customer.findUnique({
         where: { phone: authenticatedPhone }, select: { id: true },

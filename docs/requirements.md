@@ -2,7 +2,19 @@
 
 Legenda: **D** = obrigatório no desafio; **C** = exigência adicional do contexto do participante; **P** = proposta de solução. A01–A08 aprovadas com ajustes em `architecture.md`. As tabelas principais descrevem o alvo; os itens continuam pendentes, exceto a evidência parcial registrada abaixo. Referências S1–S10 indicam slides do PPTX.
 
-## Evidências reais — etapa 2 validada
+## Evidências reais da etapa 3
+
+| IDs | Evidência de webhook | Limite do aceite |
+| --- | --- | --- |
+| D01, D02, C04 | HTTP real resolve somente o telefone autenticado e normalizado, mesmo com telefone diferente na mensagem e header de identidade extra | Contexto interno. Ferramentas e resposta de negócio ficam para os próximos incrementos |
+| D08, C01, C03 | HMAC de bytes originais, comparação constante de 32 bytes e timestamp assinado. Testes de ausência, adulteração, duplicação de header, janela e limites de corpo/mensagem | Corpo de 16 KiB, mensagem de 2.000 pontos de código e janela de 300 s |
+| D08, D10, C02 | HTTP e MySQL real admitem um de 25 replays simultâneos e verificam cotas global e por telefone, inclusive com formatos equivalentes | A etapa 2 também exercita 200 eventos concorrentes na persistência |
+| D07, C07, C08 | Respostas fixas e testes de ausência de logs com dados sensíveis. Falha real em trigger causa 503, rollback e zero resoluções da cliente | A trilha de auditoria do fluxo de negócio continua pendente |
+| D16, D18, C09 | `npm run check` passou com 66 testes offline. A integração com MySQL passou com 22 testes, preservando os 51 casos anteriores | A verificação de entrada antes ausente passou a esperar 401 para o webhook sem assinatura. Ataques ligados a ferramentas/modelo ainda pendentes |
+
+O contrato e os códigos estão no README. Os testes offline observam as chamadas à admissão, ao banco e à resolução sem substituir suas implementações. Os testes de replay, quota e rollback executam o MySQL real.
+
+## Evidências históricas da etapa 2
 
 | IDs | Estado | Evidência real / limite de escopo |
 | --- | --- | --- |

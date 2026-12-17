@@ -1,6 +1,6 @@
 # Arquitetura aprovada — implementação incremental
 
-A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 e 2 autorizadas; etapa 3 aguarda aprovação. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
+A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 a 3 autorizadas e validadas. A etapa 4 aguarda aprovação. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
 
 ## Abordagem
 
@@ -100,11 +100,15 @@ Toda leitura de processo será condicionada a `customerId` autorizado. MySQL nã
 
 Reserva de evento e execução não são uma transação longa envolvendo LLM. Uma queda após reservar pode consumir o evento sem resposta; é uma escolha conservadora de execução no máximo uma vez. Reenvio do mesmo evento será rejeitado. Garantias de entrega/exatamente uma vez ficam fora do recorte.
 
+## Entrada HTTP na etapa 3
+
+O Nest recebe os bytes originais via parser raw com limite de 16 KiB e sem descompressão. O controlador valida mídia, cabeçalhos singulares, HMAC e timestamp antes de decodificar e validar o JSON. O serviço de admissão calcula os digests sobre o telefone canônico e os bytes originais, chama AdmissionRepository e só resolve a cliente após sucesso transacional. O contexto fica no serviço e a resposta HTTP é genérica. Falha no banco fecha o fluxo.
+
 ## Implementação da persistência (etapa 2)
 
 Prisma/adapter 7.10.1; MySQL 8.4.13.1, Node e banco com digest fixado nas imagens. Cliente Prisma gerado em CommonJS com imports sem extensão, compatível com compilação e Jest. `DatabaseService` faz conexão e `SELECT 1` no bootstrap antes de escutar HTTP; a construção isolada da aplicação para os testes offline não tenta conectar.
 
-`ProcessRepository` resolve a cliente somente por telefone fornecido pelo futuro canal autenticado e retorna contexto com ID interno e digest. A consulta de andamento usa `where.customerId` e projeta somente fatos. Leitura e transferência também verificam se o ID da cliente corresponde ao digest do telefone; misturas de contextos são recusadas. Transferência exige evento ADMITTED com o digest desse contexto e é única por evento. Não há argumento de ID de processo. O contexto é exclusivo do back-end e não deve ser obtido de entrada do modelo ou HTTP.
+`ProcessRepository` resolve a cliente somente por telefone fornecido pelo canal autenticado e retorna contexto com ID interno e digest. A consulta de andamento usa `where.customerId` e projeta somente fatos. Leitura e transferência também verificam se o ID da cliente corresponde ao digest do telefone; misturas de contextos são recusadas. Transferência exige evento ADMITTED com o digest desse contexto e é única por evento. Não há argumento de ID de processo. O contexto é exclusivo do back-end e não deve ser obtido de entrada do modelo ou HTTP.
 
 `AdmissionRepository` usa relógio MySQL e transação Read Committed: registro único de evento, criação/trava de bucket por upsert SQL e incremento condicional `count < limite`. Todos os valores de negócio são parametrizados; os dois buckets são processados sempre na ordem telefone → global. Eventos acima da cota são persistidos como RATE_LIMITED. Falhas geram erro sanitizado e rollback. Limites complementares iniciais: 10/telefone e 100 globais por minuto fixo UTC. Uma recusa global pode consumir a cota do telefone de forma conservadora, sem custo de modelo.
 

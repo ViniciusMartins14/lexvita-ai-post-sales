@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
-export function digestValue(key: string, purpose: 'phone' | 'message' | 'payload', value: string): string {
-  return createHmac('sha256', Buffer.from(key, 'hex')).update(`${purpose}\0${value}`).digest('hex');
+export function digestValue(key: string, purpose: 'phone' | 'message' | 'payload', value: string | Buffer): string {
+  return createHmac('sha256', Buffer.from(key, 'hex')).update(`${purpose}\0`).update(value).digest('hex');
 }
 
 export function isDigest(value: string): boolean {

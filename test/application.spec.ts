@@ -21,9 +21,9 @@ describe('application initialization', () => {
     expect(response.headers['x-powered-by']).toBeUndefined();
   });
 
-  it('has no business webhook implemented in this stage', async () => {
+  it('rejects an unsigned webhook at the HTTP entry point', async () => {
     const server: Server = app.getHttpServer();
-    await request(server).post('/webhooks/whatsapp').send({}).expect(404);
+    await request(server).post('/webhooks/whatsapp').send({}).expect(401, { error: 'unauthorized' });
   });
 
   it('rejects invalid configuration before constructing an application', async () => {
