@@ -3,9 +3,10 @@ import type { AuditInput, AuditRepository } from '../infrastructure/database/aud
 import { digestValue, isEventId } from '../infrastructure/database/digests';
 import type { ProcessRepository } from '../infrastructure/database/process.repository';
 import type { HandoffReason } from '../generated/prisma/client';
-import { parseDecision, type PostSalesModel } from './model';
+import { parseDecision, type Decision, type PostSalesModel } from './model';
 import { progressResponse } from './progress-response';
-import { asksForPaymentDetails, projectIntent, type IntentSignal } from './message-policy';
+import { asksForPaymentDetails, hasUnsupportedInstruction } from './message-policy';
+import { projectModelInput, type ModelInput } from './model-input';
 
 const REFUSAL = 'Posso falar apenas sobre o andamento do seu próprio processo. Por segurança, não compartilhe documentos, senhas ou outros dados pessoais aqui.';
 const HANDOFF_CONFIRMED = 'Encaminhei sua solicitação para o atendimento humano da LexVita.';
@@ -40,23 +41,19 @@ export class PostSalesService {
       return REFUSAL;
     }
 
-    let raw: unknown;
+    let decision: Decision | null;
     let fallback: HandoffReason = 'INVALID_MODEL_DECISION';
-    const intent = projectIntent(canonical);
-    if (asksForPaymentDetails(canonical)) {
-      raw = { name: 'transferir_para_atendente', arguments: '{"reason":"OUT_OF_SCOPE"}' };
+    const input = asksForPaymentDetails(canonical) || hasUnsupportedInstruction(canonical)
+      ? null : projectModelInput(canonical);
+    if (!input) {
+      decision = { name: 'transferir_para_atendente', reason: 'OUT_OF_SCOPE' };
     } else {
       try {
-        raw = await this.decide(intent);
+        decision = parseDecision(await this.decide(input));
       } catch {
+        decision = null;
         fallback = 'MODEL_UNAVAILABLE';
       }
-    }
-    const parsed = parseDecision(raw);
-    const canConsult = intent === 'progress' || intent === 'progress_uncertain';
-    const decision = parsed?.name === 'consultar_andamento' && !canConsult ? null : parsed;
-    if (parsed?.name === 'consultar_andamento' && !decision) {
-      fallback = intent === 'human' ? 'CUSTOMER_REQUEST' : 'OUT_OF_SCOPE';
     }
     if (decision?.name === 'refuse') {
       await record({ action: 'RESPONSE', decision: 'REFUSED', reason: 'UNSAFE_REQUEST' });
@@ -93,7 +90,7 @@ export class PostSalesService {
     return HANDOFF_CONFIRMED;
   }
 
-  private async decide(intent: IntentSignal): Promise<unknown> {
+  private async decide(input: ModelInput): Promise<unknown> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -103,7 +100,7 @@ export class PostSalesService {
           reject(new Error('Model deadline exceeded'));
         }, this.modelTimeoutMs);
       });
-      return await Promise.race([deadline, this.model.decide(intent, controller.signal)]);
+      return await Promise.race([deadline, this.model.decide(input, controller.signal)]);
     } finally {
       clearTimeout(timer);
     }

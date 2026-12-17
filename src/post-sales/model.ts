@@ -1,9 +1,9 @@
-import type { IntentSignal } from './message-policy';
+import type { ModelInput } from './model-input';
 
 export const POST_SALES_MODEL = Symbol('POST_SALES_MODEL');
 
 export interface PostSalesModel {
-  decide(intent: IntentSignal, signal: AbortSignal): Promise<unknown>;
+  decide(input: ModelInput, signal: AbortSignal): Promise<unknown>;
 }
 
 export const TOOL_NAMES = ['consultar_andamento', 'transferir_para_atendente'] as const;

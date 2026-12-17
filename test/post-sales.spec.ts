@@ -1,6 +1,9 @@
 import { isRecord, parseDecision } from '../src/post-sales/model';
 import { OpenAiPostSalesModel } from '../src/post-sales/openai-model';
 import { progressResponse } from '../src/post-sales/progress-response';
+import { hasUnsupportedInstruction } from '../src/post-sales/message-policy';
+import { projectModelInput, type ModelInput } from '../src/post-sales/model-input';
+import { mixedOutOfScopeQuestions, progressQuestions } from './fixtures/progress-intent';
 
 function openAiResponse(message: Record<string, unknown>, finishReason = 'tool_calls'): Response {
   return new Response(JSON.stringify({ choices: [{ finish_reason: finishReason, message }] }));
@@ -9,6 +12,33 @@ function openAiResponse(message: Record<string, unknown>, finishReason = 'tool_c
 function toolCall(name: string, args: string): { type: string; function: { name: string; arguments: string } } {
   return { type: 'function', function: { name, arguments: args } };
 }
+
+describe('post-sales privacy projection', () => {
+  it.each(progressQuestions)('can express a legitimate question in public concepts: %s', (message) => {
+    expect(projectModelInput(message)).toEqual(expect.arrayContaining(['SELF', 'CASE']));
+  });
+
+  it.each(mixedOutOfScopeQuestions)('keeps mixed requests outside progress: %s', (message) => {
+    expect(hasUnsupportedInstruction(message)).toBe(true);
+  });
+
+  it.each([
+    'Como está meu processo? fixtureprivatevalue',
+    'Como está meu processo? cliente@example.test',
+    'Como está meu processo? 123.456.789-00',
+    'Como está meu processo? +5511999990001',
+    'Como está meu processo? a8c476ed-3ca3-4868-a1cd-c6d63b0bc101',
+    'meu '.repeat(33),
+  ])('declines to project the entire message when any part is not allowed', (message) => {
+    expect(projectModelInput(message)).toBeNull();
+  });
+
+  it('preserves the sequence of public concepts including negation and the request topic', () => {
+    expect(projectModelInput('Não quero falar com uma atendente. Pode me atualizar sobre o meu caso?'))
+      .toEqual(['NEGATION', 'REQUEST', 'TALK', 'CONNECTOR', 'CONNECTOR', 'HUMAN',
+        'REQUEST', 'SELF', 'UPDATE', 'TOPIC', 'CONNECTOR', 'SELF', 'CASE']);
+  });
+});
 
 describe('post-sales decision and response boundaries', () => {
   it.each([
@@ -47,12 +77,12 @@ describe('post-sales decision and response boundaries', () => {
 describe('OpenAI adapter transport contract', () => {
   const signal = new AbortController().signal;
 
-  it('sends only persona, fixed intent and two closed tool schemas, with one bounded call', async () => {
+  it('sends only persona, ordered public concepts and two closed tool schemas, with one bounded call', async () => {
     const request = jest.fn(() => Promise.resolve(openAiResponse({
       content: null, tool_calls: [toolCall('consultar_andamento', '{}')],
     })));
     const adapter = new OpenAiPostSalesModel('fixture-provider-key', 'fixture-model', request);
-    const result = await adapter.decide('progress_uncertain', signal);
+    const result = await adapter.decide(['REQUEST', 'SELF', 'UPDATE', 'TOPIC', 'CONNECTOR', 'SELF', 'CASE'], signal);
     expect(parseDecision(result)).toEqual({ name: 'consultar_andamento' });
     expect(request).toHaveBeenCalledTimes(1);
     const calls: unknown[][] = request.mock.calls;
@@ -72,12 +102,33 @@ describe('OpenAI adapter transport contract', () => {
     expect(messages[0]).toMatchObject({ role: 'system' });
     expect(JSON.stringify(messages[0])).toContain('LexVita');
     expect(messages[1]).toEqual({
-      role: 'user', content: 'Sinais de consulta de andamento do próprio processo e de dúvida sobre o atendimento automático.',
+      role: 'user', content: '["REQUEST","SELF","UPDATE","TOPIC","CONNECTOR","SELF","CASE"]',
     });
     expect(tools).toHaveLength(2);
     expect(tools[0]).toMatchObject({ function: { name: 'consultar_andamento', strict: true } });
     expect(tools[1]).toMatchObject({ function: { name: 'transferir_para_atendente', strict: true } });
     expect(requestBody).not.toMatch(/fixture-provider-key|customerId|subjectDigest|DATABASE_URL/);
+  });
+
+  it('rejects a raw value passed through an invalid runtime input without sending a request', async () => {
+    const request = jest.fn();
+    const adapter = new OpenAiPostSalesModel('fixture', 'fixture', request);
+    await expect(adapter.decide(['UPDATE', 'fixtureprivatevalue'] as ModelInput, signal))
+      .rejects.toThrow('Invalid model input');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('serializes only validated concepts, ignoring a caller-supplied serialization hook', async () => {
+    const input: ModelInput = Object.assign(['UPDATE', 'SELF', 'CASE'] as const, {
+      toJSON: () => ['private-serialization-sentinel'],
+    });
+    const request = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(() =>
+      Promise.resolve(openAiResponse({ content: null, tool_calls: [toolCall('consultar_andamento', '{}')] })));
+    const adapter = new OpenAiPostSalesModel('fixture', 'fixture', request);
+    await expect(adapter.decide(input, signal)).resolves.toEqual({ name: 'consultar_andamento', arguments: '{}' });
+    const transportBody = request.mock.calls[0]?.[1]?.body;
+    expect(transportBody).toEqual(expect.stringContaining('UPDATE'));
+    expect(transportBody).toEqual(expect.not.stringContaining('private-serialization-sentinel'));
   });
 
   it.each([
@@ -86,15 +137,15 @@ describe('OpenAI adapter transport contract', () => {
     { content: 'Apenas texto livre' },
   ])('rejects a malformed or mixed provider result', async (message) => {
     const request = (): Promise<Response> => Promise.resolve(openAiResponse(message));
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', request).decide('unclear', signal)).resolves.toBeNull();
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', request).decide(['GREETING'], signal)).resolves.toBeNull();
   });
 
   it('caps response bytes and discards upstream error bodies', async () => {
     const oversized = (): Promise<Response> => Promise.resolve(new Response('x'.repeat(32 * 1024 + 1)));
     const denied = (): Promise<Response> => Promise.resolve(new Response('private-provider-sentinel', { status: 401 }));
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', oversized).decide('unclear', signal))
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', oversized).decide(['GREETING'], signal))
       .rejects.toThrow('Model response too large');
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', denied).decide('unclear', signal))
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', denied).decide(['GREETING'], signal))
       .rejects.toThrow(/^Model unavailable$/);
   });
 });

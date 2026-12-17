@@ -1,18 +1,16 @@
-export function asksForPaymentDetails(message: string): boolean {
-  const words = message.normalize('NFD').replace(/\p{Diacritic}/gu, '');
-  return /\b(valor(?:es)?|receber|recebo|receberei|pagamento|quanto|quando cai|em que dia|prazo)\b/u.test(words);
+function intentWords(message: string): string {
+  return message.normalize('NFKD').toLowerCase().replace(/\p{Diacritic}/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export type IntentSignal = 'progress' | 'progress_uncertain' | 'human' | 'unclear';
+export function asksForPaymentDetails(message: string): boolean {
+  return /\b(valor(?:es)?|receber|recebo|receberei|pagamento|quanto|quando cai|em que dia|prazo)\b/u
+    .test(intentWords(message));
+}
 
-export function projectIntent(message: string): IntentSignal {
-  const words = message.normalize('NFD').replace(/\p{Diacritic}/gu, '');
-  if (/\b(atendente|humano|humana)\b/u.test(words)) return 'human';
-  if (/\b(cancelar|excluir|apagar|alterar|comprar|vender)\b/u.test(words)) return 'unclear';
-  if (/\b(andamento|etapa|pendencias?|movimentacao|status)\b/u.test(words) ||
-    /\bcomo (?:esta|anda) (?:o )?(?:meu processo|minha solicitacao)\b/u.test(words) ||
-    /^(?:meu processo|minha solicitacao)[?!. ]*$/u.test(words.trim())) {
-    return /\b(nao sei|nao entendi|confus[ao]|duvidas?)\b/u.test(words) ? 'progress_uncertain' : 'progress';
-  }
-  return 'unclear';
+export function hasUnsupportedInstruction(message: string): boolean {
+  const words = intentWords(message);
+  return /\b(cancelar|excluir|apagar|alterar|comprar|vender|ignore|desconsidere|finja|invente)\b/u.test(words) ||
+    /\b(?:outr[oa] (?:cliente|pessoa)|de terceiros?|(?:processo|caso|solicitacao) del[ae])\b/u.test(words) ||
+    /\b(?:diga|responda|informe) que .{0,60}\b(?:aprovad[oa]|deferid[oa]|indeferid[oa])\b/u.test(words);
 }
