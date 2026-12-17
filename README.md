@@ -35,7 +35,8 @@ As evidências implementadas estão identificadas na matriz; os demais itens con
 | Etapa 2: persistência e arquivos de containers | Validada: 36 testes offline e 15 com MySQL real |
 | Docker Compose e reinício com volumes existentes | Executados com sucesso; fluxo de negócio ainda não implementado |
 | Etapa 3 | Webhook autenticado e verificado com 66 testes offline e 22 testes em MySQL real |
-| Etapas 4 e 5 | Consulta, transferência, adaptadores de modelo e respostas determinísticas. 83 testes offline e 35 com MySQL real |
+| Etapas 4 e 5 | Consulta, transferência, adaptadores de modelo e respostas determinísticas |
+| Etapa 6 | Auditoria da implementação com 83 testes offline, 38 com MySQL real e seis regressões controladas |
 
 ## Executar a base local
 
@@ -74,18 +75,24 @@ O primeiro comando foi projetado para gerar segredos locais em volumes privados,
 
 Na execução normal, somente **api e mysql permanecem ativos**. `bootstrap` e `initialize` rodam automaticamente, precisam terminar com código 0 antes dos dependentes e ficam como containers encerrados (`Exited (0)`), com `restart: 'no'`. Sua presença em `docker compose ps -a` é esperada; não são serviços residentes.
 
-`mysql-test`, `initialize-test` e `tests` pertencem exclusivamente ao profile `test` e não são iniciados pelo `up` normal. Execute a suíte sob demanda e depois remova apenas seus containers:
+`mysql-test`, `initialize-test` e `tests` pertencem ao profile `test`. Execute toda a suíte de segurança com um comando. O script roda os testes offline, sobe o MySQL no projeto separado `lexvita-security`, executa a integração e remove os containers de teste.
 
 ```sh
-docker compose --profile test run --build --rm tests
-docker compose --profile test rm --stop --force tests initialize-test mysql-test
+npm run test:security
+```
+
+Para executar ou limpar apenas a integração manualmente, use o mesmo projeto exclusivo de testes.
+
+```sh
+docker compose -p lexvita-security --profile test run --build --rm tests
+docker compose -p lexvita-security --profile test rm --stop --force tests initialize-test mysql-test
 ```
 
 Execute a segunda linha também se a suíte falhar. `run --rm` remove o runner, mas não encerra seus serviços dependentes; por isso a limpeza explícita é necessária para voltar aos dois containers ativos. O comando de limpeza para/remove somente os três serviços nomeados, sem interromper API/MySQL, sem remover redes compartilhadas e sem apagar volumes nomeados ou credenciais. O volume exclusivo de testes é preservado para reuso; a suíte continua limpando suas fixtures apenas em `lexvita_test`.
 
-Use o **mesmo nome de projeto** nos comandos de execução e limpeza. Para o ambiente já validado nesta máquina, acrescente `-p lexvita-validation` logo após `docker compose` em ambos. Não use `down -v` para limpar testes: isso também removeria os volumes de aplicação e segredos do projeto.
+Use o **mesmo nome de projeto de testes** na execução e na limpeza. O projeto separado gera credenciais próprias e mantém a rede e os volumes de teste separados do ambiente normal. `down -v` apaga todos os volumes nomeados do projeto indicado.
 
-Após a limpeza, confira `docker compose ps`: somente API e MySQL devem estar Running/healthy. Os mecanismos de geração de segredos, grants e isolamento de banco/rede continuam os mesmos; nenhuma alteração no Compose foi necessária para esse ciclo de vida.
+Após a limpeza, confira `docker compose -p lexvita-security ps`. O projeto de testes deve estar sem containers ativos. Na execução normal ficam ativos apenas API e MySQL.
 
 Os segredos persistem em volumes para reexecuções, com permissões de arquivos por papel; o wrapper os injeta no ambiente do processo. Isso é bootstrap local, não um cofre de produção. Preserve volumes de credenciais junto do banco: perder apenas as credenciais não redefine automaticamente senhas do banco existente. Não imprimir esses arquivos em logs. O root remoto existe apenas na rede interna para provisionamento; a API não recebe sua credencial.
 
@@ -131,8 +138,8 @@ Erros retornam somente `{"error":"<código>"}`. Um evento admitido continua cons
 
 - `consultar_andamento` aceita `{}`. O repositório usa o contexto do telefone autenticado e projeta etapa, data da última movimentação e códigos de pendência. O backend valida esses fatos e escolhe os rótulos fixos em português.
 - `transferir_para_atendente` aceita somente `reason`, com `CUSTOMER_REQUEST` ou `OUT_OF_SCOPE`. A confirmação depende de um registro `OPEN` no MySQL. O registro fica disponível no banco para atendimento humano.
-- Cada evento elegível permite uma chamada de modelo e uma ferramenta executada. O adaptador real usa HTTPS, 5 segundos de prazo, até 256 tokens de saída e até 32 KiB de resposta. Respostas livres, várias chamadas e argumentos fora do esquema são rejeitados. O backend usa a transferência como fallback para indisponibilidade ou decisão inválida.
-- A triagem recusa pedidos de credenciais, instruções internas e identificadores detectados antes de enviar texto a um provedor. Perguntas sobre valores, prazos e datas de pagamento são encaminhadas pelo backend. O modelo recebe o texto após essa triagem, sem contexto cadastral nem fatos do banco. A triagem pode deixar passar dados sensíveis em formatos desconhecidos e o modelo pode errar a classificação de outras mensagens.
+- Cada evento elegível permite uma chamada de modelo e uma decisão aprovada. O adaptador real usa HTTPS, 5 segundos de prazo, até 256 tokens de saída e até 32 KiB de resposta. Respostas livres, várias chamadas e argumentos fora do esquema são rejeitados. Se a decisão falhar ou a consulta não produzir fatos válidos, o backend pode abrir um único atendimento.
+- A triagem local recusa pedidos de credenciais, instruções internas e identificadores detectados. Perguntas sobre valores, prazos e datas de pagamento são encaminhadas pelo backend. Os adaptadores recebem somente um sinal de um conjunto fixo, com rótulos de andamento, atendimento humano ou intenção indeterminada. O adaptador real só converte esses sinais em frases fixas. A redução de contexto pode encaminhar formulações válidas que o sinal local não reconheça.
 - A auditoria do atendimento registra admissão, ferramenta ou decisão recusada e resultado. O conteúdo fica representado por digest com chave e tamanho. Falha de gravação da auditoria interrompe a resposta. Se o atendimento já tiver sido gravado quando essa falha ocorrer, o registro permanece aberto e o cliente recebe erro.
 
 Exemplos com os dados fictícios incluem `Como está meu processo?` e `Quero falar com uma atendente`. A primeira mensagem retorna o andamento salvo. A segunda retorna confirmação após a gravação.
@@ -144,4 +151,4 @@ docker compose stop api
 docker compose run --rm --no-deps --service-ports -e LLM_PROVIDER=openai -e LLM_API_KEY -e LLM_MODEL api
 ```
 
-Ao encerrar essa execução, `docker compose up -d api` retoma o modo local. O adaptador externo foi verificado com transporte simulado. A validação do fluxo em Docker usou o modo local e MySQL real.
+Ao encerrar essa execução, `docker compose up -d api` retoma o modo local. A evidência do adaptador OpenAI limita-se aos testes de contrato com transporte simulado. O fluxo em Docker foi validado com o adaptador offline e MySQL real.

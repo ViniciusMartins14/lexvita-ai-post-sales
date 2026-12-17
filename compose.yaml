@@ -140,7 +140,6 @@ services:
         condition: service_completed_successfully
     volumes:
       - test-secrets:/run/tests:ro
-      - runtime-secrets:/run/runtime:ro
     networks: [test-database]
 
 volumes:

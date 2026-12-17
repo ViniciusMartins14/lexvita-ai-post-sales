@@ -5,11 +5,10 @@ import type { ProcessRepository } from '../infrastructure/database/process.repos
 import type { HandoffReason } from '../generated/prisma/client';
 import { parseDecision, type PostSalesModel } from './model';
 import { progressResponse } from './progress-response';
-import { asksForPaymentDetails } from './message-policy';
+import { asksForPaymentDetails, projectIntent, type IntentSignal } from './message-policy';
 
 const REFUSAL = 'Posso falar apenas sobre o andamento do seu próprio processo. Por segurança, não compartilhe documentos, senhas ou outros dados pessoais aqui.';
 const HANDOFF_CONFIRMED = 'Encaminhei sua solicitação para o atendimento humano da LexVita.';
-const PROGRESS_UNAVAILABLE = 'Não consegui confirmar o andamento do seu processo. Você pode solicitar atendimento humano.';
 
 export class PostSalesService {
   constructor(
@@ -43,39 +42,43 @@ export class PostSalesService {
 
     let raw: unknown;
     let fallback: HandoffReason = 'INVALID_MODEL_DECISION';
+    const intent = projectIntent(canonical);
     if (asksForPaymentDetails(canonical)) {
       raw = { name: 'transferir_para_atendente', arguments: '{"reason":"OUT_OF_SCOPE"}' };
     } else {
       try {
-        raw = await this.decide(canonical);
+        raw = await this.decide(intent);
       } catch {
         fallback = 'MODEL_UNAVAILABLE';
       }
     }
-    const decision = parseDecision(raw);
+    const parsed = parseDecision(raw);
+    const decision = parsed?.name === 'consultar_andamento' && intent !== 'progress' ? null : parsed;
+    if (parsed?.name === 'consultar_andamento' && !decision) {
+      fallback = intent === 'human' ? 'CUSTOMER_REQUEST' : 'OUT_OF_SCOPE';
+    }
     if (decision?.name === 'refuse') {
       await record({ action: 'RESPONSE', decision: 'REFUSED', reason: 'UNSAFE_REQUEST' });
       return REFUSAL;
     }
 
+    let reason: HandoffReason = decision?.name === 'transferir_para_atendente' ? decision.reason : fallback;
     if (decision?.name === 'consultar_andamento') {
       await record({ action: 'TOOL', toolName: 'consultar_andamento', decision: 'ACCEPTED' });
-      let response: string | null;
+      let response: string | null = null;
       try {
         response = progressResponse(await this.processes.findProgress(customer));
       } catch {
-        await record({ action: 'RESPONSE', decision: 'ERROR', reason: 'INVALID_PROCESS_DATA' });
-        throw new Error('Progress unavailable');
+        // A failed read supplies no facts. A separately persisted handoff can still produce a reply.
       }
-      if (!response) {
-        await record({ action: 'RESPONSE', decision: 'ERROR', reason: 'INVALID_PROCESS_DATA' });
-        return PROGRESS_UNAVAILABLE;
+      if (response) {
+        await record({ action: 'RESPONSE', decision: 'ACCEPTED' });
+        return response;
       }
-      await record({ action: 'RESPONSE', decision: 'ACCEPTED' });
-      return response;
+      reason = 'INVALID_PROCESS_DATA';
+      await record({ action: 'TOOL', toolName: 'consultar_andamento', decision: 'ERROR', reason });
     }
 
-    const reason = decision?.name === 'transferir_para_atendente' ? decision.reason : fallback;
     if (!decision) await record({ action: 'TOOL', decision: 'REFUSED', reason });
     await record({ action: 'TOOL', toolName: 'transferir_para_atendente', decision: 'ACCEPTED', reason });
     try {
@@ -89,7 +92,7 @@ export class PostSalesService {
     return HANDOFF_CONFIRMED;
   }
 
-  private async decide(message: string): Promise<unknown> {
+  private async decide(intent: IntentSignal): Promise<unknown> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -99,7 +102,7 @@ export class PostSalesService {
           reject(new Error('Model deadline exceeded'));
         }, this.modelTimeoutMs);
       });
-      return await Promise.race([deadline, this.model.decide(message, controller.signal)]);
+      return await Promise.race([deadline, this.model.decide(intent, controller.signal)]);
     } finally {
       clearTimeout(timer);
     }

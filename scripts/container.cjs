@@ -73,6 +73,13 @@ async function initialize() {
 async function main() {
   const mode = process.argv[2];
   if (mode === 'initialize') return initialize();
+  if (mode === 'test') {
+    const secrets = readSecrets('/run/tests/database.json', ['migration', 'runtime']);
+    return execute(['--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--config', 'jest.integration.config.cjs', '--runInBand'], {
+      ...process.env, NODE_ENV: 'test', TEST_DATABASE_URL: databaseUrl('lexvita_runtime', secrets.runtime),
+      TEST_MIGRATION_DATABASE_URL: databaseUrl('lexvita_migrate', secrets.migration),
+    });
+  }
   const secrets = readSecrets('/run/runtime/application.json', ['runtime', 'webhook', 'audit']);
   const url = databaseUrl('lexvita_runtime', secrets.runtime);
   const env = {
@@ -82,13 +89,6 @@ async function main() {
     HOST: '0.0.0.0',
   };
   if (mode === 'api') return execute(['dist/main.js'], env);
-  if (mode === 'test') {
-    const initialization = readSecrets('/run/tests/database.json', ['migration']);
-    return execute(['--experimental-vm-modules', 'node_modules/jest/bin/jest.js', '--config', 'jest.integration.config.cjs', '--runInBand'], {
-      ...env, NODE_ENV: 'test', TEST_DATABASE_URL: url,
-      TEST_MIGRATION_DATABASE_URL: databaseUrl('lexvita_migrate', initialization.migration),
-    });
-  }
   throw new Error('Invalid container mode');
 }
 

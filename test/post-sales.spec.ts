@@ -47,12 +47,12 @@ describe('post-sales decision and response boundaries', () => {
 describe('OpenAI adapter transport contract', () => {
   const signal = new AbortController().signal;
 
-  it('sends only persona, preprocessed text and two closed tool schemas, with one bounded call', async () => {
+  it('sends only persona, fixed intent and two closed tool schemas, with one bounded call', async () => {
     const request = jest.fn(() => Promise.resolve(openAiResponse({
       content: null, tool_calls: [toolCall('consultar_andamento', '{}')],
     })));
     const adapter = new OpenAiPostSalesModel('fixture-provider-key', 'fixture-model', request);
-    const result = await adapter.decide('como está meu processo?', signal);
+    const result = await adapter.decide('progress', signal);
     expect(parseDecision(result)).toEqual({ name: 'consultar_andamento' });
     expect(request).toHaveBeenCalledTimes(1);
     const calls: unknown[][] = request.mock.calls;
@@ -71,7 +71,7 @@ describe('OpenAI adapter transport contract', () => {
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatchObject({ role: 'system' });
     expect(JSON.stringify(messages[0])).toContain('LexVita');
-    expect(messages[1]).toEqual({ role: 'user', content: 'como está meu processo?' });
+    expect(messages[1]).toEqual({ role: 'user', content: 'Sinal de consulta de andamento do próprio processo.' });
     expect(tools).toHaveLength(2);
     expect(tools[0]).toMatchObject({ function: { name: 'consultar_andamento', strict: true } });
     expect(tools[1]).toMatchObject({ function: { name: 'transferir_para_atendente', strict: true } });
@@ -84,15 +84,15 @@ describe('OpenAI adapter transport contract', () => {
     { content: 'Apenas texto livre' },
   ])('rejects a malformed or mixed provider result', async (message) => {
     const request = (): Promise<Response> => Promise.resolve(openAiResponse(message));
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', request).decide('mensagem', signal)).resolves.toBeNull();
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', request).decide('unclear', signal)).resolves.toBeNull();
   });
 
   it('caps response bytes and discards upstream error bodies', async () => {
     const oversized = (): Promise<Response> => Promise.resolve(new Response('x'.repeat(32 * 1024 + 1)));
     const denied = (): Promise<Response> => Promise.resolve(new Response('private-provider-sentinel', { status: 401 }));
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', oversized).decide('mensagem', signal))
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', oversized).decide('unclear', signal))
       .rejects.toThrow('Model response too large');
-    await expect(new OpenAiPostSalesModel('fixture', 'fixture', denied).decide('mensagem', signal))
+    await expect(new OpenAiPostSalesModel('fixture', 'fixture', denied).decide('unclear', signal))
       .rejects.toThrow(/^Model unavailable$/);
   });
 });

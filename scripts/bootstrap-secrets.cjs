@@ -32,7 +32,9 @@ function main() {
   writePrivate('/secrets/runtime/application.json', JSON.stringify({
     runtime: master.runtime, webhook: master.webhook, audit: master.audit,
   }), 1000);
-  writePrivate('/secrets/tests/database.json', JSON.stringify({ migration: master.migration }), 1000);
+  writePrivate('/secrets/tests/database.json', JSON.stringify({
+    migration: master.migration, runtime: master.runtime,
+  }), 1000);
   console.log('Local bootstrap secrets ready');
 }
 

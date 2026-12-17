@@ -2,7 +2,22 @@
 
 Legenda: **D** = obrigatório no desafio; **C** = exigência adicional do contexto do participante; **P** = proposta de solução. A01–A08 aprovadas com ajustes em `architecture.md`. As tabelas principais descrevem o alvo; os itens continuam pendentes, exceto a evidência parcial registrada abaixo. Referências S1–S10 indicam slides do PPTX.
 
-## Evidências reais das etapas 4 e 5
+## Auditoria da etapa 6
+
+| IDs | Classificação após a auditoria | Evidência |
+| --- | --- | --- |
+| D01–D04 | Atendidos | Webhook assinado, contexto a partir do telefone, argumentos fechados e fatos projetados da cliente. Mutações de HMAC, titularidade e argumentos foram detectadas |
+| D05 | Atendido no modelo de atendimento local aprovado | Confirma após gravação, falha na gravação retorna 503 e fato inválido aciona transferência persistida. A fila local é o ponto de entrega para atendimento humano |
+| D06–D07 | Atendidos na fronteira testada | Modelo recebe vocabulário fixo, campos livres do banco ficam fora da projeção e falhas não ecoam CPF ou segredos. Teste demonstra ausência de valor sensível não rotulado no modelo, resposta e auditoria |
+| D08, D10, C01–C03 | Atendidos | HMAC sobre bytes, timestamp, replay e cota atômica no MySQL. 200 eventos em paralelo. Mutações de replay e cotas provocaram as falhas correspondentes |
+| D09, C05–C08 | Atendidos no fluxo autenticado | Templates e fatos validados, auditoria por digest e tamanho, recusa auditada para telefone sem cadastro e fallback seguro. Mutação da validação de saída detectada |
+| D11–D14 | Atendidos | NestJS/TypeScript, MySQL 8.4, interface de modelo, modo offline, Compose e seed hostil. A OpenAI está implementada e o contrato simulado passou. Chamada autenticada externa permanece sem evidência e fica fora do requisito do slide 8 |
+| D15 | Parcial | Quatro commits e alterações atuais inspecionados, sem correspondências com os padrões verificados e sem os cinco valores gerados da instância principal. O bootstrap aprovado conserva segredos em volumes privados antes de injetar variáveis. A leitura literal de armazenamento exclusivo em ambiente continua pendente |
+| D16 | Atendido | `npm run test:security` executa os seis cenários S7 com 83 testes offline e 38 em MySQL real. As seis remoções controladas provocaram falhas em containers isolados |
+| D17 | Parcial | README, Git local e modelo de ameaças existem. Link de entrega e confirmação do formato final de uma página ficam para a etapa seguinte |
+| D18, C09–C10 | Atendidos no incremento | Code review, strict, typecheck, build e lint. Apenas o commit de base da auditoria foi autorizado e criado |
+
+## Evidências históricas das etapas 4 e 5
 
 | IDs | Evidência |
 | --- | --- |

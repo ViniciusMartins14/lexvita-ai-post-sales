@@ -22,7 +22,8 @@
     "pretest": "npm run build",
     "test": "jest --runInBand",
     "check": "npm run typecheck && npm run lint && npm test",
-    "test:integration": "npm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.cjs --runInBand"
+    "test:integration": "npm run build && node --experimental-vm-modules node_modules/jest/bin/jest.js --config jest.integration.config.cjs --runInBand",
+    "test:security": "node scripts/test-security.cjs"
   },
   "overrides": {
     "@prisma/config": { "effect": "3.22.6" }

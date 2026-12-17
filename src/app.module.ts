@@ -28,9 +28,9 @@ export class AppModule {
           useFactory: (db: DatabaseService): AdmissionRepository => new AdmissionRepository(db.client) },
         { provide: AuditRepository, inject: [DatabaseService],
           useFactory: (db: DatabaseService): AuditRepository => new AuditRepository(db.client) },
-        { provide: WebhookAdmissionService, inject: [AdmissionRepository, ProcessRepository],
-          useFactory: (admission: AdmissionRepository, processes: ProcessRepository): WebhookAdmissionService =>
-            new WebhookAdmissionService(admission, processes, config.auditSecret) },
+        { provide: WebhookAdmissionService, inject: [AdmissionRepository, ProcessRepository, AuditRepository],
+          useFactory: (admission: AdmissionRepository, processes: ProcessRepository, audit: AuditRepository): WebhookAdmissionService =>
+            new WebhookAdmissionService(admission, processes, config.auditSecret, audit) },
         { provide: POST_SALES_MODEL, useFactory: (): PostSalesModel => {
           if (config.modelProvider === 'fake') return new OfflinePostSalesModel();
           if (!config.modelApiKey || !config.modelName) throw new Error('Missing model configuration');

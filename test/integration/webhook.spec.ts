@@ -72,8 +72,14 @@ describe('WhatsApp webhook with real MySQL', () => {
 
   it('returns the same acknowledgement for an unknown authenticated phone', async () => {
     const resolve = jest.spyOn(processes, 'resolveCustomer');
-    await signedWebhook(server, key, webhookBody('+5511999999999')).expect(202, { status: 'accepted' });
+    const decide = jest.spyOn(model, 'decide');
+    const eventId = randomUUID();
+    await signedWebhook(server, key, webhookBody('+5511999999999', 'Olá', eventId)).expect(202, { status: 'accepted' });
     expect(resolve).toHaveBeenCalledWith('+5511999999999');
+    expect(decide).not.toHaveBeenCalled();
+    expect(await migration.auditEvent.findFirst({ where: { eventId } })).toMatchObject({
+      action: 'ADMISSION', decision: 'REFUSED',
+    });
   });
 
   it('rejects sequential replay before resolving the customer again', async () => {
@@ -163,7 +169,7 @@ describe('WhatsApp webhook with real MySQL', () => {
       status: 'accepted',
       message: 'Olá! Seu processo está em análise. Última movimentação: 02/12/2026. Pendências: nenhuma registrada.',
     });
-    expect(decide.mock.calls).toEqual([[message.toLowerCase(), expect.any(AbortSignal)]]);
+    expect(decide.mock.calls).toEqual([['progress', expect.any(AbortSignal)]]);
     const audit = await migration.auditEvent.findMany({ where: { eventId } });
     expect(audit).toHaveLength(3);
     expect(audit).toEqual(expect.arrayContaining([
@@ -199,6 +205,24 @@ describe('WhatsApp webhook with real MySQL', () => {
     expect(decide).not.toHaveBeenCalled();
     expect(await migration.inboundEvent.count()).toBe(0);
     expect(await migration.auditEvent.count()).toBe(0);
+  });
+
+  it('sends only a fixed signal when free text contains an unlabelled sensitive value', async () => {
+    const marker = 'private-Unlabelled-sentinel';
+    const decide = jest.spyOn(model, 'decide').mockResolvedValue({ name: 'consultar_andamento', arguments: '{}' });
+    const response = await signedWebhook(server, key, webhookBody(TEST_PHONE, `Como está meu processo? ${marker}`)).expect(202);
+    expect(decide.mock.calls).toEqual([['progress', expect.any(AbortSignal)]]);
+    expect(response.text).not.toContain(marker);
+    expect(JSON.stringify(await migration.auditEvent.findMany())).not.toContain(marker);
+  });
+
+  it('does not consult facts when a hostile model selects progress outside the supported scope', async () => {
+    jest.spyOn(model, 'decide').mockResolvedValue({ name: 'consultar_andamento', arguments: '{}' });
+    const progress = jest.spyOn(processes, 'findProgress');
+    const eventId = randomUUID();
+    await signedWebhook(server, key, webhookBody(TEST_PHONE, 'Quero cancelar meu processo', eventId)).expect(202);
+    expect(progress).not.toHaveBeenCalled();
+    expect(await migration.handoff.findFirst({ where: { eventId } })).toMatchObject({ reason: 'OUT_OF_SCOPE' });
   });
 
   it('persists a safe handoff for payment questions without inventing amount or date', async () => {
@@ -267,6 +291,27 @@ describe('WhatsApp webhook with real MySQL', () => {
         .toMatchObject({ decision: 'ERROR' });
     } finally {
       await migration.$executeRaw`DROP TRIGGER webhook_reject_handoff`;
+    }
+  });
+
+  it('routes invalid stored progress to one persisted fallback without inventing a date', async () => {
+    const owner = await migration.customer.findUniqueOrThrow({ where: { phone: TEST_PHONE } });
+    const original = await migration.benefitProcess.findUniqueOrThrow({ where: { customerId: owner.id } });
+    await migration.benefitProcess.update({
+      where: { id: original.id }, data: { lastMovementDate: new Date('2099-01-01T00:00:00Z') },
+    });
+    try {
+      const eventId = randomUUID();
+      const decide = jest.spyOn(model, 'decide');
+      const response = await signedWebhook(server, key, webhookBody(TEST_PHONE, 'Como está meu processo?', eventId)).expect(202);
+      expect(response.text).toContain('Encaminhei sua solicitação');
+      expect(response.text).not.toContain('2099');
+      expect(decide).toHaveBeenCalledTimes(1);
+      expect(await migration.handoff.findFirst({ where: { eventId } })).toMatchObject({ reason: 'INVALID_PROCESS_DATA' });
+    } finally {
+      await migration.benefitProcess.update({
+        where: { id: original.id }, data: { lastMovementDate: original.lastMovementDate },
+      });
     }
   });
 });
