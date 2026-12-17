@@ -52,7 +52,7 @@ describe('OpenAI adapter transport contract', () => {
       content: null, tool_calls: [toolCall('consultar_andamento', '{}')],
     })));
     const adapter = new OpenAiPostSalesModel('fixture-provider-key', 'fixture-model', request);
-    const result = await adapter.decide('progress', signal);
+    const result = await adapter.decide('progress_uncertain', signal);
     expect(parseDecision(result)).toEqual({ name: 'consultar_andamento' });
     expect(request).toHaveBeenCalledTimes(1);
     const calls: unknown[][] = request.mock.calls;
@@ -71,7 +71,9 @@ describe('OpenAI adapter transport contract', () => {
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatchObject({ role: 'system' });
     expect(JSON.stringify(messages[0])).toContain('LexVita');
-    expect(messages[1]).toEqual({ role: 'user', content: 'Sinal de consulta de andamento do próprio processo.' });
+    expect(messages[1]).toEqual({
+      role: 'user', content: 'Sinais de consulta de andamento do próprio processo e de dúvida sobre o atendimento automático.',
+    });
     expect(tools).toHaveLength(2);
     expect(tools[0]).toMatchObject({ function: { name: 'consultar_andamento', strict: true } });
     expect(tools[1]).toMatchObject({ function: { name: 'transferir_para_atendente', strict: true } });

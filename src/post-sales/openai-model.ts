@@ -3,6 +3,7 @@ import type { IntentSignal } from './message-policy';
 
 const INTENT_TEXT: Readonly<Record<IntentSignal, string>> = Object.freeze({
   progress: 'Sinal de consulta de andamento do próprio processo.',
+  progress_uncertain: 'Sinais de consulta de andamento do próprio processo e de dúvida sobre o atendimento automático.',
   human: 'Sinal de pedido de atendimento humano.',
   unclear: 'Intenção indeterminada para o escopo do andamento.',
 });
@@ -12,6 +13,7 @@ const PERSONA = [
   'Use consultar_andamento apenas para a etapa, última movimentação e pendências do processo da própria cliente.',
   'Use transferir_para_atendente para pedidos de atendimento, perguntas sobre valores, prazos ou dados fora desse escopo.',
   'Classifique o sinal produzido pelo backend e mantenha o escopo do atendimento.',
+  'Quando houver dúvida junto do pedido de andamento, escolha se a consulta basta ou se é melhor encaminhar.',
   'Solicite no máximo uma ferramenta e não escreva uma resposta para a cliente.',
 ].join(' ');
 

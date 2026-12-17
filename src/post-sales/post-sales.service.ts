@@ -53,7 +53,8 @@ export class PostSalesService {
       }
     }
     const parsed = parseDecision(raw);
-    const decision = parsed?.name === 'consultar_andamento' && intent !== 'progress' ? null : parsed;
+    const canConsult = intent === 'progress' || intent === 'progress_uncertain';
+    const decision = parsed?.name === 'consultar_andamento' && !canConsult ? null : parsed;
     if (parsed?.name === 'consultar_andamento' && !decision) {
       fallback = intent === 'human' ? 'CUSTOMER_REQUEST' : 'OUT_OF_SCOPE';
     }

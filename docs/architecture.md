@@ -1,4 +1,4 @@
-# Arquitetura aprovada — implementação incremental
+# Arquitetura implementada
 
 A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 a 5 autorizadas e validadas no escopo do fluxo principal. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
 
@@ -8,16 +8,16 @@ Monólito modular NestJS, TypeScript strict, MySQL e Prisma. HTTP, regras de apl
 
 NestJS fornece composição e testes por módulos; Prisma reduz SQL manual e oferece migrations e transações. O custo é geração de cliente e atenção à concorrência e às operações atômicas: tipagem do ORM não prova isolamento. Versões e compatibilidade serão verificadas em fontes oficiais antes da instalação, com lockfile. Jest/Supertest verificam comportamento por HTTP; nenhum banco em memória substitui MySQL nos testes de concorrência.
 
-## Fluxo e protocolo propostos
+## Fluxo e protocolo
 
 1. `POST /webhooks/whatsapp`, JSON estrito `{ eventId, phone, message }`. Telefone E.164; sem CPF, cliente ou processo no contrato.
 2. Limitar corpo a 16 KiB antes do parsing; texto até 2.000 caracteres, com regra de contagem explícita. Cabeçalhos: `X-Webhook-Timestamp` (segundos Unix) e `X-Webhook-Signature` (`sha256=<hex>`).
 3. Verificar HMAC-SHA256 sobre `timestamp + '.' + bytes originais`, incluindo timestamp na assinatura. Validar formato e tamanho antes de comparar em tempo constante. Rejeitar timestamp fora de ±5 minutos. Esses valores são propostas, não requisitos do enunciado.
 4. Validar schema fechado. O telefone só é confiável depois da autenticação do canal. O canal simulado, detentor da chave, é responsável por atestar a origem desse telefone.
 5. Reservar `eventId` com restrição única global por canal no MySQL; nunca fazer apenas `SELECT` seguido de `INSERT`. Expiração maior que a janela aceita, com margem. Duplicata é rejeitada, inclusive em instâncias concorrentes.
-6. Consumir atomicamente uma cota de 10 mensagens por telefone por minuto UTC, antes de identificar cliente e chamar modelo. Contador compartilhado no banco; falha fecha o acesso. Eventos acima da cota continuam consumidos para replay. Limites agregados de concorrência/por janela também protegem o custo entre múltiplos telefones; tamanho da cota global fica configurável.
+6. Consumir atomicamente até 10 mensagens por telefone e 100 no total por minuto UTC, antes de identificar cliente e chamar modelo. Os contadores ficam no banco; falha fecha o acesso. Eventos acima da cota continuam consumidos.
 7. Resolver a cliente pelo telefone autenticado; criar contexto interno imutável. Desconhecida recebe mensagem genérica, sem revelar existência cadastral nem consultar outra identidade.
-8. Projetar localmente a mensagem em vocabulário fixo de intenção. Os adaptadores recebem somente esse sinal. A API preserva o texto original apenas em memória para triagem e calcula digest para auditoria.
+8. Projetar localmente a mensagem em vocabulário fixo de intenção. Andamento com dúvida recebe um sinal próprio para o modelo escolher entre a consulta da titular e atendimento humano. A API mantém o texto original em memória para a triagem e calcula digest para auditoria.
 9. Modelo retorna uma única decisão estruturada: consulta com `{}`, transferência com motivo enum, ou recusa. A recusa é uma decisão de aplicação, não uma terceira ferramenta. Parsing estrito de `unknown`; texto livre, argumentos extras e múltiplas chamadas são inválidos.
 10. Dispatcher aceita exclusivamente `consultar_andamento` e `transferir_para_atendente`. A identidade vem do contexto do back-end, nunca dos argumentos. Consulta parametrizada contém titularidade obrigatória e seleciona apenas códigos de etapa/pendências e data.
 11. Backend monta resposta a partir de templates e fatos validados. Campos livres e saída textual do modelo nunca chegam à resposta. Verificar tamanho, formato e uso exclusivo dos fatos autorizados antes da saída.
@@ -38,7 +38,7 @@ O modelo pode errar a classificação sem conseguir mudar identidade, ler dados 
 | Aplicação → LLM → dispatcher | Mensagem minimizada e decisão hostil | Sem identidade no contexto externo; schemas fechados e ferramentas mínimas |
 | Aplicação → cliente/logs | Texto final, erros e metadados | Templates, validação de saída, auditoria sem conteúdo bruto |
 
-## Estrutura pretendida
+## Organização dos componentes
 
 ```text
 lexvita-ai-post-sales/
@@ -126,7 +126,7 @@ O bootstrap de containers gera segredos aleatórios em volumes locais protegidos
 | A04 | Um processo por cliente; pendências por códigos fechados; sem CPF ou nome no recorte | Múltiplos processos e texto livre exigem regras adicionais |
 | A05 | Transferência persistida localmente, motivos enum, resposta só após confirmação | Integração externa amplia escopo e demanda credenciais |
 | A06 | Auditoria de mensagem por digest com chave + metadados, retenção 7 dias | Texto bruto preserva contexto, mas amplia tratamento de dados e risco |
-| A07 | Adaptadores real e falso obrigatórios; padrão offline, com contrato comum e domínio independente | OpenAI é o alvo inicial de configuração do adaptador real; a seleção de modo não altera o domínio. Não há adaptador implementado na etapa 1 |
+| A07 | Adaptadores real e falso obrigatórios; padrão offline, com contrato comum e domínio independente | O adaptador OpenAI implementa Chat Completions com ferramentas estritas e foi testado com transporte simulado. A troca de provedor é feita por configuração |
 | A08 | Bootstrap automático com segredos locais, sem segredo real versionado; escolher o mecanismo mais simples na etapa 2 | Evitar infraestrutura adicional; geração, isolamento de credenciais e ausência dos cinco segredos nos logs verificados em execução real |
 
 A08 precisa garantir chave acessível apenas ao simulador autorizado, sem imprimir segredos nem expor endpoint que os devolva. Credenciais do banco também precisam de bootstrap seguro; nenhuma variável obrigatória pode receber fallback fixo versionado. A configuração da aplicação continua fail closed quando executada fora desse bootstrap.

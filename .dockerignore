@@ -5,5 +5,7 @@
 node_modules
 dist
 coverage
+.local/
+*.log
 src/generated
 work

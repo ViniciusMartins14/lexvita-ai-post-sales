@@ -1,6 +1,24 @@
 # Requisitos e matriz de rastreabilidade
 
-Legenda: **D** = obrigatório no desafio; **C** = exigência adicional do contexto do participante; **P** = proposta de solução. A01–A08 aprovadas com ajustes em `architecture.md`. As tabelas principais descrevem o alvo; os itens continuam pendentes, exceto a evidência parcial registrada abaixo. Referências S1–S10 indicam slides do PPTX.
+**D** indica obrigação do desafio e **C** indica exigência adicional do participante. Referências S1–S10 indicam os slides do enunciado. As evidências mais recentes estão abaixo; as evidências anteriores preservam o histórico das etapas.
+
+## Validação da entrega
+
+Clone local de `ae4cdb1` com os arquivos finais aplicados. O projeto Compose `lexvita-review` começou com volumes novos e publicou a porta 3301 para preservar a instância anterior na porta 3000. A integração usou o projeto dedicado `lexvita-security` e MySQL 8.4.13.
+
+| IDs | Estado | Evidência |
+| --- | --- | --- |
+| D01–D05, C04 | Atendidos no escopo da demonstração | Consulta HTTP 202 retornou etapa em análise, data 02/12/2026 e nenhuma pendência. Transferência 202 confirmada após persistência. Teste HTTP prova que o mesmo pedido ambíguo pode consultar ou encaminhar conforme a decisão do modelo. |
+| D06–D07, D09, C05–C08 | Atendidos nos cenários testados | Modelos hostis, fatos inválidos e observação da seed cobertos pela integração. A demonstração recusou pedidos de CPF, prompt e chaves, preservou o andamento real e encaminhou perguntas de pagamento. |
+| D08, D10, C01–C03 | Atendidos | Assinaturas ausente e inválida retornaram 401. Replay devolveu 409. Em uma janela UTC, 200 mensagens concorrentes tiveram 10 admissões e 190 respostas 429. A suíte instrumentada verifica também o número de chamadas ao modelo e a cota global. |
+| D11, D13–D14, C09 | Atendidos | Build, typecheck e lint passaram. Subida em clone local com volumes vazios aplicou a migration, carregou 2 clientes, 2 processos e 1 pendência, e deixou somente API e MySQL ativos. Reexecutar a seed duas vezes preservou a contagem e o checksum. Após reiniciar API e MySQL com os mesmos volumes, uma nova consulta retornou 202. Verificações reais confirmaram credenciais distintas, grants restritos e bloqueio da observação interna para runtime. |
+| D12 | Contrato implementado | Modo padrão e testes sem chave externa. Adaptador OpenAI testado com transporte simulado; chamada autenticada externa permanece sem evidência. |
+| D15 | Parcial | Cinco commits e arquivos da entrega examinados sem correspondência nos padrões de credenciais pesquisados. O bootstrap automático persiste segredos em arquivos privados por papel antes de carregá-los no ambiente. A restrição literal a variáveis de ambiente permanece parcialmente atendida. |
+| D16 | Atendido | `npm run test:security` passou com 83 testes offline e 39 em MySQL real, incluindo os seis casos S7. |
+| D17 | Parcial | Git local, README reproduzível e PDF A4 de uma página confirmado por `pdfinfo` e revisão visual. O link remoto depende de autorização de publicação. |
+| D18, C10 | Atendidos no incremento | TypeScript strict, lint tipado e separação entre HTTP, aplicação, persistência e provedor. Commit da auditoria autorizado em `ae4cdb1`. |
+
+Auditoria npm nesta validação: 0 alertas nas dependências de runtime e 18 moderados na árvore completa de desenvolvimento. [Impacto e correções possíveis](dependency-security.md).
 
 ## Auditoria da etapa 6
 

@@ -225,6 +225,25 @@ describe('WhatsApp webhook with real MySQL', () => {
     expect(await migration.handoff.findFirst({ where: { eventId } })).toMatchObject({ reason: 'OUT_OF_SCOPE' });
   });
 
+  it('uses the model decision to route the same authorized but uncertain request', async () => {
+    const decide = jest.spyOn(model, 'decide')
+      .mockResolvedValueOnce({ name: 'consultar_andamento', arguments: '{}' })
+      .mockResolvedValueOnce({ name: 'transferir_para_atendente', arguments: '{"reason":"OUT_OF_SCOPE"}' });
+    const message = 'Estou com dúvida sobre o andamento do meu processo';
+    const consultId = randomUUID();
+    const handoffId = randomUUID();
+    const consult = await signedWebhook(server, key, webhookBody(TEST_PHONE, message, consultId)).expect(202);
+    expect(consult.text).toContain('Seu processo está em análise');
+    const handoff = await signedWebhook(server, key, webhookBody(TEST_PHONE, message, handoffId)).expect(202);
+    expect(handoff.text).toContain('Encaminhei sua solicitação');
+    expect(decide.mock.calls).toEqual([
+      ['progress_uncertain', expect.any(AbortSignal)], ['progress_uncertain', expect.any(AbortSignal)],
+    ]);
+    expect(await migration.handoff.findFirst({ where: { eventId: consultId } })).toBeNull();
+    expect(await migration.handoff.findFirst({ where: { eventId: handoffId } }))
+      .toMatchObject({ reason: 'OUT_OF_SCOPE', status: 'OPEN' });
+  });
+
   it('persists a safe handoff for payment questions without inventing amount or date', async () => {
     const eventId = randomUUID();
     const decide = jest.spyOn(model, 'decide').mockResolvedValue({ name: 'consultar_andamento', arguments: '{}' });
