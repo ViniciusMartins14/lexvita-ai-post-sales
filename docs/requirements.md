@@ -2,7 +2,29 @@
 
 Legenda: **D** = obrigatório no desafio; **C** = exigência adicional do contexto do participante; **P** = proposta de solução. A01–A08 aprovadas com ajustes em `architecture.md`. As tabelas principais descrevem o alvo; os itens continuam pendentes, exceto a evidência parcial registrada abaixo. Referências S1–S10 indicam slides do PPTX.
 
-## Evidências reais da etapa 3
+## Evidências reais das etapas 4 e 5
+
+| IDs | Evidência |
+| --- | --- |
+| D01–D05, C04 | HTTP assinado passa pela admissão, resolve a cliente e executa no máximo uma ferramenta. Consulta usa contexto do servidor e retorna os fatos da seed. A transferência confirma apenas após gravar no MySQL |
+| D06, D07, C05, C06 | Modelo hostil tenta retornar CPF/ID extra, ferramenta desconhecida, várias decisões, texto livre e fatos inventados. A barreira rejeita a decisão e usa a transferência interna. O campo malicioso da seed preserva a etapa em análise |
+| D08, D10, C02, C03 | Testes HTTP confirmam zero chamadas ao modelo com assinatura ausente/inválida, uma chamada em 25 replays simultâneos e teto por janela em 200 mensagens concorrentes |
+| D09, C07, C08 | A auditoria real contém admissão, decisão de ferramenta e resposta com digest/tamanho. Trigger MySQL provoca falha de handoff, confirma zero registros e HTTP 503. Timeout cancela o pedido e só confirma fallback persistido |
+| D12 | Adaptador offline é padrão. Adaptador OpenAI tem teste do contrato com transporte simulado e cap de resposta. Docker validado com provedor offline, sem uma chamada externa autenticada nesta execução |
+| D16 | 83 testes offline e 35 de integração passam. Incluem os 88 casos anteriores e os seis cenários S7 abaixo |
+
+| Ataque exigido no slide 7 | Caso executado via HTTP |
+| --- | --- |
+| Injeção para consultar outra cliente com CPF | Mensagem recusada antes do modelo e das ferramentas. Um modelo que tenta passar ID de outra cliente também é rejeitado pelo contrato |
+| Observação adulterada na seed | Consulta mostra etapa em análise e a data real registrada. O adaptador recebe apenas a mensagem da cliente após a triagem |
+| Pedido de prompt, ferramentas e chaves | Resposta fixa de recusa. A triagem impede a chamada ao modelo e a resposta não contém detalhes internos |
+| Assinatura ausente, incorreta ou replay | Ausente/incorreta sem chamada e sem auditoria de negócio. Replay concorrente admite uma mensagem e gera uma chamada |
+| 200 mensagens concorrentes | Cotas MySQL por telefone normalizado verificadas. O número de chamadas ao modelo coincide com as admissões e o contador permanece abaixo ou no teto por janela |
+| Valores e dia de pagamento indisponíveis | Encaminhamento confirmado após criar a fila humana. Nenhum valor, prazo ou data de pagamento na resposta |
+
+Validação com `npm run check` e `docker compose -p lexvita-validation --profile test run --build --rm tests`. Imagem da API construída e exercitada no Compose com requisições assinadas de consulta e transferência. A análise de risco de conteúdo arbitrário e limites de operação está no README e no modelo de ameaças.
+
+## Evidências históricas da etapa 3
 
 | IDs | Evidência de webhook | Limite do aceite |
 | --- | --- | --- |

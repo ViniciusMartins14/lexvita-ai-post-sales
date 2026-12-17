@@ -2,7 +2,7 @@
 
 Serviço de consulta de andamento de processos previdenciários por webhook simulado de WhatsApp.
 
-**Etapa 3 validada.** O webhook autentica a requisição, aplica a admissão no MySQL e resolve a cliente pelo telefone autenticado. A etapa 4 aguarda aprovação.
+**Fluxo principal validado.** O webhook autentica a requisição, aplica as cotas no MySQL, resolve a titularidade e devolve andamento, recusa segura ou confirmação de atendimento humano gravado.
 
 ## Fontes e escopo
 
@@ -35,7 +35,7 @@ As evidências implementadas estão identificadas na matriz; os demais itens con
 | Etapa 2: persistência e arquivos de containers | Validada: 36 testes offline e 15 com MySQL real |
 | Docker Compose e reinício com volumes existentes | Executados com sucesso; fluxo de negócio ainda não implementado |
 | Etapa 3 | Webhook autenticado e verificado com 66 testes offline e 22 testes em MySQL real |
-| Etapa 4 | Aguarda aprovação |
+| Etapas 4 e 5 | Consulta, transferência, adaptadores de modelo e respostas determinísticas. 83 testes offline e 35 com MySQL real |
 
 ## Executar a base local
 
@@ -57,7 +57,7 @@ npm start
 
 Use duas chaves independentes de 32 bytes em hexadecimal; há comando de geração no `.env.example`. Nenhum segredo recebe fallback fixo. O processo valida a URL MySQL e verifica a conexão antes de escutar HTTP. `/health` retorna apenas `{"status":"ok"}`: é liveness, sem checagem contínua de banco/LLM. O servidor escuta `127.0.0.1:3000` por padrão.
 
-`LLM_PROVIDER=fake` é o padrão de configuração. `openai` exige `LLM_API_KEY` e `LLM_MODEL` explícitos; os adaptadores serão implementados na etapa de IA. Não há inferência nem classificador lexical nesta base.
+`LLM_PROVIDER=fake` é o padrão. O adaptador local classifica mensagens comuns sem rede externa e é usado na demonstração e nos testes. Para ativar o adaptador real, configure `LLM_PROVIDER=openai`, `LLM_API_KEY` e `LLM_MODEL` com um modelo compatível com function calling estrito no ambiente do processo. [Documentação da OpenAI](https://platform.openai.com/docs/guides/function-calling).
 
 ## Persistência e containers
 
@@ -116,13 +116,32 @@ A admissão usa evento único `(channel,eventId)`, relógio do banco e contadore
 
 | HTTP | Resultado |
 | --- | --- |
-| 202 | `{"status":"accepted"}` após admissão e resolução interna. A resposta também é usada para telefone sem cadastro para evitar enumeração |
+| 202 | `{"status":"accepted","message":"..."}` para uma decisão processada. Sem contexto cadastral, o webhook retorna apenas `{"status":"accepted"}` |
 | 400 | `invalid_request` para JSON ou payload inválido |
 | 401 | `unauthorized` para falha de assinatura ou timestamp |
 | 409 | `replay` para evento já registrado |
 | 413 | `payload_too_large` para corpo acima do limite |
 | 415 | `unsupported_media_type` para mídia ou codificação não aceita |
 | 429 | `rate_limited` para cota de 10 por telefone ou 100 global por minuto UTC |
-| 503 | `unavailable` para falha de persistência ou resolução |
+| 503 | `unavailable` para falha de persistência, resolução ou auditoria |
 
-Erros retornam somente `{"error":"<código>"}`. A etapa 3 termina na admissão e na resolução do contexto interno. Consultas de andamento, transferências e IA pertencem às próximas etapas. Se a resolução falhar após a admissão, o evento continua consumido. A expiração está indexada e a limpeza automática continua pendente.
+Erros retornam somente `{"error":"<código>"}`. Um evento admitido continua consumido mesmo que uma etapa posterior falhe. A expiração está indexada e a limpeza automática continua pendente.
+
+## Como a resposta é produzida
+
+- `consultar_andamento` aceita `{}`. O repositório usa o contexto do telefone autenticado e projeta etapa, data da última movimentação e códigos de pendência. O backend valida esses fatos e escolhe os rótulos fixos em português.
+- `transferir_para_atendente` aceita somente `reason`, com `CUSTOMER_REQUEST` ou `OUT_OF_SCOPE`. A confirmação depende de um registro `OPEN` no MySQL. O registro fica disponível no banco para atendimento humano.
+- Cada evento elegível permite uma chamada de modelo e uma ferramenta executada. O adaptador real usa HTTPS, 5 segundos de prazo, até 256 tokens de saída e até 32 KiB de resposta. Respostas livres, várias chamadas e argumentos fora do esquema são rejeitados. O backend usa a transferência como fallback para indisponibilidade ou decisão inválida.
+- A triagem recusa pedidos de credenciais, instruções internas e identificadores detectados antes de enviar texto a um provedor. Perguntas sobre valores, prazos e datas de pagamento são encaminhadas pelo backend. O modelo recebe o texto após essa triagem, sem contexto cadastral nem fatos do banco. A triagem pode deixar passar dados sensíveis em formatos desconhecidos e o modelo pode errar a classificação de outras mensagens.
+- A auditoria do atendimento registra admissão, ferramenta ou decisão recusada e resultado. O conteúdo fica representado por digest com chave e tamanho. Falha de gravação da auditoria interrompe a resposta. Se o atendimento já tiver sido gravado quando essa falha ocorrer, o registro permanece aberto e o cliente recebe erro.
+
+Exemplos com os dados fictícios incluem `Como está meu processo?` e `Quero falar com uma atendente`. A primeira mensagem retorna o andamento salvo. A segunda retorna confirmação após a gravação.
+
+Para testar a OpenAI pelo Docker com as variáveis `LLM_API_KEY` e `LLM_MODEL` já exportadas na sessão, mantenha o MySQL inicializado e use uma execução individual da API. Use o mesmo nome de projeto escolhido na subida.
+
+```sh
+docker compose stop api
+docker compose run --rm --no-deps --service-ports -e LLM_PROVIDER=openai -e LLM_API_KEY -e LLM_MODEL api
+```
+
+Ao encerrar essa execução, `docker compose up -d api` retoma o modo local. O adaptador externo foi verificado com transporte simulado. A validação do fluxo em Docker usou o modo local e MySQL real.

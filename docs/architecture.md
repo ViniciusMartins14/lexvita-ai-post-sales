@@ -1,6 +1,6 @@
 # Arquitetura aprovada — implementação incremental
 
-A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 a 3 autorizadas e validadas. A etapa 4 aguarda aprovação. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
+A01–A06 aprovadas pelo participante em 16/12/2026. A07 aprovada com adaptadores **real e falso obrigatórios**, execução padrão offline e domínio independente do provedor. A08 implementada na etapa 2 por geração local de segredos em volumes separados por papel. Etapas 1 a 5 autorizadas e validadas no escopo do fluxo principal. A persistência/Compose foi validada em MySQL real; evidências em stage-2-validation.md.
 
 ## Abordagem
 
@@ -21,7 +21,7 @@ NestJS fornece composição e testes por módulos; Prisma reduz SQL manual e ofe
 9. Modelo retorna uma única decisão estruturada: consulta com `{}`, transferência com motivo enum, ou recusa. A recusa é uma decisão de aplicação, não uma terceira ferramenta. Parsing estrito de `unknown`; texto livre, argumentos extras e múltiplas chamadas são inválidos.
 10. Dispatcher aceita exclusivamente `consultar_andamento` e `transferir_para_atendente`. A identidade vem do contexto do back-end, nunca dos argumentos. Consulta parametrizada contém titularidade obrigatória e seleciona apenas códigos de etapa/pendências e data.
 11. Backend monta resposta a partir de templates e fatos validados. Campos livres e saída textual do modelo nunca chegam à resposta. Verificar tamanho, formato e uso exclusivo dos fatos autorizados antes da saída.
-12. Registrar auditoria sanitizada. Responder JSON `{ eventId, status, message }`. O contrato de códigos HTTP e erros será documentado e testado na etapa de transporte.
+12. Registrar auditoria sanitizada. Responder JSON com status e mensagem do backend. O contrato HTTP está no README.
 
 Uma chamada de modelo por evento, até uma ferramenta executada, timeout inicial proposto de 5 s e orçamento de resposta estruturada limitado. Sem loop autônomo ou retry automático do modelo. Timeout/falha solicita fallback humano apenas se o banco confirmar a criação do atendimento. Falha de persistência produz mensagem de indisponibilidade, sem afirmar encaminhamento.
 
@@ -102,7 +102,7 @@ Reserva de evento e execução não são uma transação longa envolvendo LLM. U
 
 ## Entrada HTTP na etapa 3
 
-O Nest recebe os bytes originais via parser raw com limite de 16 KiB e sem descompressão. O controlador valida mídia, cabeçalhos singulares, HMAC e timestamp antes de decodificar e validar o JSON. O serviço de admissão calcula os digests sobre o telefone canônico e os bytes originais, chama AdmissionRepository e só resolve a cliente após sucesso transacional. O contexto fica no serviço e a resposta HTTP é genérica. Falha no banco fecha o fluxo.
+O Nest recebe os bytes originais via parser raw com limite de 16 KiB e sem descompressão. O controlador valida mídia, cabeçalhos singulares, HMAC e timestamp antes de decodificar e validar o JSON. O serviço de admissão calcula os digests sobre o telefone canônico e os bytes originais, chama AdmissionRepository e só resolve a cliente após sucesso transacional. O contexto interno segue para PostSalesService. O controlador publica somente a resposta composta pelo serviço. Falha no banco fecha o fluxo.
 
 ## Implementação da persistência (etapa 2)
 
